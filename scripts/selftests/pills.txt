@@ -1,0 +1,23 @@
+# Search pills: file type and C# kind (interface, enum, class).
+wait 8000
+ctrlL
+dump 00-search-focused
+shot 00-search-focused
+
+# Kind pill alone lists matching files; interface is pill 3 here (two extensions come first).
+search cust
+dump 01-cust-all
+pill 3
+dump 02-cust-interface
+shot 02-cust-interface
+
+# Turn it off, then use an extension pill (.cs is the most common one here).
+pill 3
+dump 03-cust-all-again
+pill 1
+dump 04-cust-dot-cs
+
+# Esc clears the text and the pills and returns to the columns.
+clearsearch
+dump 05-cleared
+done

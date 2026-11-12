@@ -31,6 +31,24 @@ namespace Explorer.Vsix.UI
         public bool IsActive => true;
     }
 
+    /// <summary>One toggle next to the search box: a file extension or a kind of C# type.</summary>
+    public sealed class FilterPill : INotifyPropertyChanged
+    {
+        private bool _isActive;
+        public FilterPill(string label, string? extension, Explorer.Core.Indexing.CodeKind? kind) { Label = label; Extension = extension; Kind = kind; }
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public string Label { get; }
+        public string? Extension { get; }
+        public Explorer.Core.Indexing.CodeKind? Kind { get; }
+        public string Number { get; set; } = "";
+        public bool IsActive
+        {
+            get => _isActive;
+            set { if (_isActive != value) { _isActive = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive))); } }
+        }
+        public string Key => Extension ?? Kind.ToString()!;
+    }
+
     /// <summary>A tab in the view strip.</summary>
     public sealed class ViewTab : INotifyPropertyChanged
     {
@@ -52,6 +70,7 @@ namespace Explorer.Vsix.UI
         private const int MaxResults = 200;
         private readonly ObservableCollection<SearchResultItem> _results = new ObservableCollection<SearchResultItem>();
         private readonly ObservableCollection<ViewTab> _tabs = new ObservableCollection<ViewTab>();
+        private readonly ObservableCollection<FilterPill> _pills = new ObservableCollection<FilterPill>();
         private readonly HashSet<string> _staleViews = new HashSet<string>();
         private ExplorerSession? _session;
         private IExplorerView? _view;
@@ -67,6 +86,7 @@ namespace Explorer.Vsix.UI
             ResultsList.ItemsSource = _results;
             ResultsList.DataContext = new ActiveFlag();
             StripHost.ItemsSource = _tabs;
+            PillHost.ItemsSource = _pills;
             PreviewKeyDown += OnPreviewKeyDown;
             PreviewTextInput += OnPreviewTextInput;
             IsVisibleChanged += (s, e) => { if (IsVisible) Dispatcher.BeginInvoke(new Action(FocusColumns), DispatcherPriority.Input); };
@@ -113,6 +133,7 @@ namespace Explorer.Vsix.UI
             ShowResults(false);
             ApplySettings();
             UpdateStatus();
+            RebuildPills();
 #if DEBUG
             if (session != null && session.IndexReady) SelfTest.MaybeStart(this);
 #endif
@@ -311,6 +332,7 @@ namespace Explorer.Vsix.UI
         {
             _inSearch = false;
             Keyboard.Focus(this);
+            UpdatePillVisibility();
         }
 
         public void FocusSearch()
@@ -318,6 +340,7 @@ namespace Explorer.Vsix.UI
             _inSearch = true;
             SearchBox.Focus();
             SearchBox.SelectAll();
+            UpdatePillVisibility();
         }
 
         // ---- test hooks (also used by the Debug-only SelfTest) ---------------------------------
@@ -358,7 +381,8 @@ namespace Explorer.Vsix.UI
         private void OnIndexUpdated() => Dispatcher.BeginInvoke(new Action(() =>
         {
             UpdateStatus();
-            if (SearchBox.Text.Length > 0) RunSearch();
+            RebuildPills();
+            if (SearchBox.Text.Trim().Length > 0 || _pills.Any(p => p.IsActive)) RunSearch();
 #if DEBUG
             SelfTest.MaybeStart(this);
 #endif
@@ -414,7 +438,14 @@ namespace Explorer.Vsix.UI
         private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
         {
             SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (SearchBox.Text.Trim().Length == 0)
+            UpdateSearchMode();
+        }
+
+        /// <summary>Results replace the columns while there is a query or an active pill; otherwise the columns show.</summary>
+        private void UpdateSearchMode()
+        {
+            UpdatePillVisibility();
+            if (SearchBox.Text.Trim().Length == 0 && !_pills.Any(p => p.IsActive))
             {
                 _searchCts?.Cancel();
                 _results.Clear();
@@ -424,6 +455,74 @@ namespace Explorer.Vsix.UI
             ShowResults(true);
             RunSearch();
         }
+
+        // ---- pills (file types and kinds) -----------------------------------------------------
+
+        private static readonly (string label, Explorer.Core.Indexing.CodeKind kind)[] KindPills =
+        {
+            ("interface", Explorer.Core.Indexing.CodeKind.Interface),
+            ("enum", Explorer.Core.Indexing.CodeKind.Enum),
+            ("class", Explorer.Core.Indexing.CodeKind.Class),
+            ("record", Explorer.Core.Indexing.CodeKind.Record),
+            ("struct", Explorer.Core.Indexing.CodeKind.Struct),
+        };
+
+        /// <summary>The most common extensions in this solution plus the C# kinds; active ones stay even if they drop out of the top.</summary>
+        private void RebuildPills()
+        {
+            var session = _session;
+            if (session == null) { _pills.Clear(); return; }
+            var active = new HashSet<string>(_pills.Where(p => p.IsActive).Select(p => p.Key));
+            var fresh = new List<FilterPill>();
+            var extensions = Explorer.Core.Search.SearchService.TopExtensions(session.Index, 5).Select(kv => kv.Key).ToList();
+            foreach (var kept in _pills.Where(p => p.IsActive && p.Extension != null && !extensions.Contains(p.Extension, StringComparer.OrdinalIgnoreCase)))
+                extensions.Add(kept.Extension!);
+            foreach (var ext in extensions) fresh.Add(new FilterPill(ext, ext, null));
+            foreach (var (label, kind) in KindPills) fresh.Add(new FilterPill(label, null, kind));
+
+            for (var i = 0; i < fresh.Count; i++)
+            {
+                fresh[i].Number = i < 9 ? (i + 1).ToString() : "";
+                fresh[i].IsActive = active.Contains(fresh[i].Key);
+            }
+            _pills.Clear();
+            foreach (var p in fresh) _pills.Add(p);
+            UpdatePillVisibility();
+        }
+
+        private void UpdatePillVisibility()
+        {
+            var show = _pills.Count > 0 && (_inSearch || SearchBox.Text.Length > 0 || _pills.Any(p => p.IsActive));
+            PillHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private Explorer.Core.Search.SearchFilter BuildFilter()
+        {
+            var exts = _pills.Where(p => p.IsActive && p.Extension != null).Select(p => p.Extension!).ToList();
+            var kinds = _pills.Where(p => p.IsActive && p.Kind != null).Select(p => p.Kind!.Value).ToList();
+            return new Explorer.Core.Search.SearchFilter(exts, kinds);
+        }
+
+        private bool TogglePill(int index)
+        {
+            if (index < 0 || index >= _pills.Count) return false;
+            _pills[index].IsActive = !_pills[index].IsActive;
+            UpdateSearchMode();
+            return true;
+        }
+
+        private void OnPillClick(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is FilterPill pill)
+            {
+                TogglePill(_pills.IndexOf(pill));
+                FocusSearch();
+                e.Handled = true;
+            }
+        }
+
+        internal IReadOnlyList<FilterPill> Pills => _pills;
+        internal void SimulatePill(int number) => TogglePill(number - 1);
 
         private void ShowResults(bool show)
         {
@@ -437,6 +536,7 @@ namespace Explorer.Vsix.UI
             var session = _session;
             if (session == null) return;
             var query = SearchBox.Text;
+            var filter = BuildFilter();
             _searchCts?.Cancel();
             var cts = _searchCts = new CancellationTokenSource();
             var ct = cts.Token;
@@ -445,7 +545,7 @@ namespace Explorer.Vsix.UI
             {
                 try
                 {
-                    var hits = session.Search(query, MaxResults, ct);
+                    var hits = session.Search(query, MaxResults, ct, filter);
                     var index = session.Index;
                     var items = new List<SearchResultItem>(hits.Count);
                     foreach (var h in hits)
@@ -488,10 +588,13 @@ namespace Explorer.Vsix.UI
             if (ResultsList.SelectedItem is SearchResultItem r) OpenFileRequested?.Invoke(r.Path);
         }
 
+        /// <summary>Esc in the search box: clear the text and the pills and go back to the columns.</summary>
         private void ClearSearch()
         {
+            foreach (var p in _pills) p.IsActive = false;
             SearchBox.Text = "";
             FocusColumns();
+            UpdateSearchMode();
         }
 
         // ---- keyboard --------------------------------------------------------------------------
@@ -506,6 +609,13 @@ namespace Explorer.Vsix.UI
             {
                 FocusSearch();
                 e.Handled = true;
+                return;
+            }
+
+            // Ctrl+1..9 toggles a pill while searching.
+            if (mods == ModifierKeys.Control && key >= Key.D1 && key <= Key.D9 && (_inSearch || ReferenceEquals(e.OriginalSource, SearchBox)))
+            {
+                e.Handled = TogglePill(key - Key.D1);
                 return;
             }
 

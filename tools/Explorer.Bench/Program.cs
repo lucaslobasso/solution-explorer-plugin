@@ -54,6 +54,12 @@ Console.WriteLine($"Index memory: {bytes / 1048576.0:F2} MB ({(index.FileCount =
     Console.WriteLine();
     Console.WriteLine($"Kind scan:    {csFiles.Count:N0} .cs files in {scan.ElapsedMilliseconds:N0} ms ({(csFiles.Count == 0 ? 0 : scan.Elapsed.TotalMilliseconds / csFiles.Count):F2} ms/file, one thread)");
     Console.WriteLine("              " + string.Join(", ", byKind.OrderByDescending(kv => kv.Value).Select(kv => kv.Key + " " + kv.Value)));
+
+    // Same pass again with the files now in the OS cache: what is left is the scanner's own CPU cost.
+    var warm = Stopwatch.StartNew();
+    foreach (var f in csFiles) KindStore.ScanFile(index.FilePath(f));
+    warm.Stop();
+    Console.WriteLine($"              second pass (files cached by the OS): {warm.ElapsedMilliseconds:N0} ms ({(csFiles.Count == 0 ? 0 : warm.Elapsed.TotalMilliseconds / csFiles.Count):F3} ms/file)");
 }
 
 var search = new SearchService();

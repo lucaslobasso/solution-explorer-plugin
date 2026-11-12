@@ -55,6 +55,7 @@ namespace Explorer.Vsix.UI
                         case "text": c.SimulateText(arg); await Task.Delay(250); break;
                         case "alt": c.SimulateAltDigit(int.Parse(arg)); await Task.Delay(300); break;
                         case "ctrlL": c.SimulateCtrlL(); await Task.Delay(150); break;
+                        case "pill": c.SimulatePill(int.Parse(arg)); await Task.Delay(700); break;
                         case "search": c.SimulateSearch(arg); await Task.Delay(700); break;
                         case "clearsearch": c.SimulateKey(Key.Escape); await Task.Delay(250); break;
                         case "view": c.SwitchToView(int.Parse(arg) - 1); await Task.Delay(300); break;
@@ -148,6 +149,7 @@ namespace Explorer.Vsix.UI
             if (c.IsPrompting) sb.AppendLine("prompt='" + c.PromptTitleText + "' text='" + c.PromptText + "' selected='" + c.PromptSelection + "' error='" + c.PromptErrorText + "'");
             if (ConfirmDialog.LastHeading != null) sb.AppendLine("lastConfirm='" + ConfirmDialog.LastHeading + "' lines=[" + string.Join(" | ", ConfirmDialog.LastLines ?? new string[0]) + "]");
             if (LinkedRenameDialog.LastLines != null) sb.AppendLine("lastLinkedRename=[" + string.Join(" | ", LinkedRenameDialog.LastLines) + "]");
+            sb.AppendLine("pills=[" + string.Join(" ", c.Pills.Select(p => (p.IsActive ? "*" : "") + p.Number + ":" + p.Label)) + "]");
             sb.AppendLine("search='" + c.SearchText + "' results=" + c.Results.Count + " inSearch=" + c.InSearch);
             foreach (var r in c.Results.Take(5)) sb.AppendLine("  result " + r.Name + "  (" + r.Folder + ")");
             sb.AppendLine("status=" + c.StatusLine);

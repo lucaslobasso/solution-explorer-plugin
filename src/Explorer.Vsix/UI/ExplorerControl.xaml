@@ -132,6 +132,10 @@
 
         <!-- Search -->
         <Grid Grid.Row="0" Margin="8,8,8,6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -144,6 +148,35 @@
             <TextBlock x:Name="SearchHint" Grid.Column="0" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                        Opacity="0.55" Text="Search files   (Ctrl+L)" />
             <TextBlock x:Name="StatusText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.65" />
+
+            <!-- Pills: file types and kinds. Ctrl+1..9 toggles them while the search box has focus. -->
+            <ItemsControl x:Name="PillHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0" Focusable="False" Visibility="Collapsed">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border x:Name="PillBorder" Margin="0,0,6,4" Padding="9,2" CornerRadius="10" BorderThickness="1" Cursor="Hand"
+                                Background="Transparent" MouseLeftButtonDown="OnPillClick"
+                                BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Number}" Opacity="0.55" Margin="0,0,5,0" FontSize="11" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PillText" Text="{Binding Label}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background"
+                                        Value="{DynamicResource {x:Static vsui:TreeViewColors.SelectedItemActiveBrushKey}}" />
+                                <Setter TargetName="PillText" Property="Foreground"
+                                        Value="{DynamicResource {x:Static vsui:TreeViewColors.SelectedItemActiveTextBrushKey}}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Grid>
 
         <!-- Name prompt for new file / new folder / rename. Enter accepts, Esc cancels. -->
