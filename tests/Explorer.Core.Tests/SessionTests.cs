@@ -18,6 +18,9 @@ namespace Explorer.Core.Tests
             Assert.True(cond(), "condition not reached in time");
         }
 
+        /// <summary>Tests must never read the real %APPDATA% config.</summary>
+        internal static string NoUserConfig() => Path.Combine(Path.GetTempPath(), "slnexp-none-" + Guid.NewGuid().ToString("N"), "config.json");
+
         private static string MakeSolution(TempTree t)
         {
             var path = Path.Combine(t.Root, "S.slnx");
@@ -29,7 +32,7 @@ namespace Explorer.Core.Tests
         public void Session_builds_index_in_background_and_searches()
         {
             using var t = new TempTree("Api/Api.csproj", "Api/CustomerService.cs");
-            using var s = ExplorerSession.Open(MakeSolution(t));
+            using var s = ExplorerSession.Open(MakeSolution(t), NoUserConfig());
             WaitFor(() => s.IndexReady);
             var hits = s.Search("custsvc", 10, CancellationToken.None);
             Assert.Single(hits);
@@ -40,7 +43,7 @@ namespace Explorer.Core.Tests
         public void Creating_a_file_updates_the_index_without_manual_refresh()
         {
             using var t = new TempTree("Api/Api.csproj");
-            using var s = ExplorerSession.Open(MakeSolution(t));
+            using var s = ExplorerSession.Open(MakeSolution(t), NoUserConfig());
             WaitFor(() => s.IndexReady);
             Assert.Empty(s.Search("brandnew", 10, CancellationToken.None));
 
@@ -69,7 +72,7 @@ namespace Explorer.Core.Tests
         public void Disposing_a_session_stops_events()
         {
             using var t = new TempTree("Api/Api.csproj");
-            var s = ExplorerSession.Open(MakeSolution(t));
+            var s = ExplorerSession.Open(MakeSolution(t), NoUserConfig());
             WaitFor(() => s.IndexReady);
             var changed = 0;
             s.FilesChanged += () => Interlocked.Increment(ref changed);

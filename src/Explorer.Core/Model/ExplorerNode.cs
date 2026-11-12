@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 
@@ -11,17 +12,21 @@ namespace Explorer.Core.Model
     /// One row in the explorer. Solution folders and projects come from the solution file; folders and
     /// files are listed lazily from disk, so nothing is held for parts of the tree you never open.
     /// </summary>
-    public sealed class ExplorerNode
+    public sealed class ExplorerNode : INotifyPropertyChanged
     {
         private readonly List<ExplorerNode>? _static;   // solution folders: fixed children from the .sln
         private readonly Func<string, IReadOnlyList<ExplorerNode>>? _lister;
         private IReadOnlyList<ExplorerNode>? _cache;
+        private bool _isLinked;
 
         private ExplorerNode(NodeKind kind, string name, string? path, List<ExplorerNode>? fixedChildren,
             Func<string, IReadOnlyList<ExplorerNode>>? lister)
         {
             Kind = kind; Name = name; FullPath = path; _static = fixedChildren; _lister = lister;
+            if (fixedChildren != null) foreach (var c in fixedChildren) c.Parent = this;
         }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public NodeKind Kind { get; }
         public string Name { get; }
@@ -29,6 +34,24 @@ namespace Explorer.Core.Model
         public string? FullPath { get; }
         public bool IsContainer => Kind != NodeKind.File;
         public ExplorerNode? Parent { get; internal set; }
+
+        /// <summary>
+        /// Path relative to the project (or solution) folder, with forward slashes. Set on rows of side-by-side
+        /// views, where name rules match on it. Null elsewhere.
+        /// </summary>
+        public string? RelativePath { get; set; }
+
+        /// <summary>True when linked selection relates this row to the current selection in another column.</summary>
+        public bool IsLinked
+        {
+            get => _isLinked;
+            set
+            {
+                if (_isLinked == value) return;
+                _isLinked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsLinked)));
+            }
+        }
 
         public static ExplorerNode SolutionFolder(string name, List<ExplorerNode> children) =>
             new ExplorerNode(NodeKind.SolutionFolder, name, null, children, null);

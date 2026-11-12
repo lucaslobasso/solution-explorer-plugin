@@ -2,72 +2,37 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using Explorer.Core.Model;
 
 namespace Explorer.Core.ViewModels
 {
-    /// <summary>One list in the columns view: the children of <see cref="Owner"/> (or the roots).</summary>
-    public sealed class ColumnViewModel : INotifyPropertyChanged
-    {
-        private IReadOnlyList<ExplorerNode> _items;
-        private int _selectedIndex = -1;
-
-        public ColumnViewModel(ExplorerNode? owner, IReadOnlyList<ExplorerNode> items)
-        {
-            Owner = owner; _items = items;
-        }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        /// <summary>The node whose children this column lists; null for the first column.</summary>
-        public ExplorerNode? Owner { get; internal set; }
-
-        public IReadOnlyList<ExplorerNode> Items
-        {
-            get => _items;
-            internal set { _items = value; Raise(nameof(Items)); }
-        }
-
-        public int SelectedIndex
-        {
-            get => _selectedIndex;
-            internal set { if (_selectedIndex != value) { _selectedIndex = value; Raise(nameof(SelectedIndex)); Raise(nameof(Selected)); } }
-        }
-
-        public ExplorerNode? Selected => _selectedIndex >= 0 && _selectedIndex < _items.Count ? _items[_selectedIndex] : null;
-
-        /// <summary>True for the column that currently receives keyboard input (drawn with the strong highlight).</summary>
-        public bool IsActive
-        {
-            get => _isActive;
-            internal set { if (_isActive != value) { _isActive = value; Raise(nameof(IsActive)); } }
-        }
-        private bool _isActive;
-
-        private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-    }
-
     /// <summary>
     /// Finder-style navigation (spec section 4): each column lists the children of the selection in the
     /// previous one. Pure logic, no WPF, so it is unit-tested and reusable by a VS Code port.
     /// </summary>
-    public sealed class ColumnsViewModel : INotifyPropertyChanged
+    public sealed class ColumnsViewModel : IExplorerView
     {
         private readonly IReadOnlyList<ExplorerNode> _roots;
+        private readonly IReadOnlyList<ExplorerNode> _projects;
         private int _activeColumn;
 
-        public ColumnsViewModel(IReadOnlyList<ExplorerNode> roots)
+        public ColumnsViewModel(IReadOnlyList<ExplorerNode> roots, IReadOnlyList<ExplorerNode>? projects = null,
+            string id = "solution", string title = "Solution")
         {
             _roots = roots;
+            _projects = projects ?? new List<ExplorerNode>();
+            Id = id; Title = title;
             Columns = new ObservableCollection<ColumnViewModel> { new ColumnViewModel(null, roots) };
             if (roots.Count > 0) Select(0, 0);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
-        /// <summary>Raised when the user opens a file (Enter or double click).</summary>
         public event Action<string>? OpenFileRequested;
 
+        public string Id { get; }
+        public string Title { get; }
         public ObservableCollection<ColumnViewModel> Columns { get; }
 
         public int ActiveColumn
@@ -80,16 +45,12 @@ namespace Explorer.Core.ViewModels
                     _activeColumn = value;
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActiveColumn)));
                 }
-                UpdateActiveFlags();
+                for (var i = 0; i < Columns.Count; i++) Columns[i].IsActive = i == _activeColumn;
             }
         }
 
-        private void UpdateActiveFlags()
-        {
-            for (var i = 0; i < Columns.Count; i++) Columns[i].IsActive = i == _activeColumn;
-        }
-
         public ExplorerNode? CurrentNode => Columns[ActiveColumn].Selected;
+        public string FilterText => Columns[ActiveColumn].FilterText;
 
         /// <summary>Select an item (used by keyboard and mouse) and rebuild the columns to its right.</summary>
         public void Select(int column, int index)
@@ -145,11 +106,19 @@ namespace Explorer.Core.ViewModels
             else MoveRight();
         }
 
-        /// <summary>Double click on an item.</summary>
         public void Activate(int column, int index)
         {
             Select(column, index);
             Activate();
+        }
+
+        /// <summary>Narrow the active column to rows whose name fuzzy-matches the text. "" removes the filter.</summary>
+        public void SetFilter(string text)
+        {
+            var col = Columns[ActiveColumn];
+            col.SetFilterText(text);
+            if (col.SelectedIndex >= 0) Select(ActiveColumn, col.SelectedIndex);
+            else TrimAfter(ActiveColumn);
         }
 
         /// <summary>
@@ -159,11 +128,12 @@ namespace Explorer.Core.ViewModels
         public void Refresh()
         {
             var selectedNames = Columns.Select(c => c.Selected?.Name).ToList();
+            var filters = Columns.Select(c => c.FilterText).ToList();
             var active = ActiveColumn;
 
-            Columns[0].Items = _roots;
+            Columns[0].SourceItems = _roots;
             var column = 0;
-            ExplorerNode? node = null;
+            ExplorerNode? node;
             while (true)
             {
                 var col = Columns[column];
@@ -174,10 +144,9 @@ namespace Explorer.Core.ViewModels
                 if (node == null || !node.IsContainer || column + 1 >= Columns.Count) break;
 
                 node.Invalidate();
-                var kids = node.GetChildren();
                 var next = Columns[column + 1];
                 next.Owner = node;
-                next.Items = kids;
+                next.SourceItems = node.GetChildren();
                 column++;
             }
 
@@ -191,6 +160,47 @@ namespace Explorer.Core.ViewModels
             }
             ActiveColumn = Math.Min(active, Columns.Count - 1);
         }
+
+        /// <summary>Select a file anywhere in the solution (the "reveal current file" command).</summary>
+        public bool Reveal(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return false;
+            var project = _projects
+                .Where(p => p.ContentDirectory != null && IsUnder(fullPath, p.ContentDirectory))
+                .OrderByDescending(p => p.ContentDirectory!.Length).FirstOrDefault();
+            if (project == null) return false;
+
+            // Chain of nodes from the top level down to the file.
+            var chain = new List<ExplorerNode>();
+            for (var n = project; n != null; n = n.Parent) chain.Insert(0, n);
+
+            var relative = fullPath.Substring(project.ContentDirectory!.TrimEnd('\\').Length).Trim('\\', '/');
+            var current = project;
+            foreach (var segment in relative.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current.Invalidate();
+                var next = current.GetChildren().FirstOrDefault(c => string.Equals(c.Name, segment, StringComparison.OrdinalIgnoreCase));
+                if (next == null) return false;
+                chain.Add(next);
+                current = next;
+            }
+
+            // Clear filters so the target is visible, then walk down the columns.
+            foreach (var c in Columns) if (c.FilterText.Length > 0) c.SetFilterText("");
+            for (var i = 0; i < chain.Count; i++)
+            {
+                if (i >= Columns.Count) return false;
+                var idx = Columns[i].Items.IndexOfNode(chain[i]);
+                if (idx < 0) idx = IndexOf(Columns[i].Items, chain[i].Name);
+                if (idx < 0) return false;
+                Select(i, idx);
+            }
+            ActiveColumn = chain.Count - 1;
+            return true;
+        }
+
+        private static bool IsUnder(string path, string dir) =>
+            path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
         private static int IndexOf(IReadOnlyList<ExplorerNode> items, string name)
         {
