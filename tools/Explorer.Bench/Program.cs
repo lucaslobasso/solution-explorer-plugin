@@ -1,5 +1,63 @@
-using Explorer.Core;
+using System;
+using System.Diagnostics;
+using System.Linq;
+using Explorer.Core.Indexing;
+using Explorer.Core.Search;
 
-// Seed of the benchmark tool (PLAN.md section 3). From M1 it indexes a real folder and
-// prints build time, memory, and search timings. For now it only proves the wiring.
-System.Console.WriteLine($"{CoreInfo.Name} bench: nothing to measure yet (M0).");
+// Benchmark tool (PLAN.md sections 3 and 4.9). Usage: Explorer.Bench <folder> [<folder> ...]
+// Indexes real folders and prints build time, memory held by the index, and search timings.
+var roots = args.Length > 0 ? args : new[] { Environment.CurrentDirectory };
+
+GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+var before = GC.GetTotalMemory(true);
+var sw = Stopwatch.StartNew();
+var index = new IndexBuilder().Build(roots);
+sw.Stop();
+GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+var after = GC.GetTotalMemory(true);
+
+Console.WriteLine($"Roots:        {string.Join("; ", roots)}");
+Console.WriteLine($"Files:        {index.FileCount:N0}   Directories: {index.DirectoryCount:N0}");
+Console.WriteLine($"Build time:   {sw.ElapsedMilliseconds:N0} ms (cold-ish, includes disk walk)");
+var bytes = after - before;
+Console.WriteLine($"Index memory: {bytes / 1048576.0:F2} MB ({(index.FileCount == 0 ? 0 : bytes / index.FileCount)} bytes/file)");
+
+var search = new SearchService();
+var queries = new[] { "c", "cs", "contr", "customer", "custsvc", "index.cshtml", "views/home", "svc", "zzzqq" };
+// Warm up the JIT, then time each query repeatedly.
+foreach (var q in queries) search.Search(index, q);
+Console.WriteLine();
+Console.WriteLine("Query            hits   median ms   p95 ms");
+foreach (var q in queries)
+{
+    var times = new double[40];
+    var hits = 0;
+    for (var i = 0; i < times.Length; i++)
+    {
+        var t = Stopwatch.StartNew();
+        hits = search.Search(index, q).Count;
+        t.Stop();
+        times[i] = t.Elapsed.TotalMilliseconds;
+    }
+    Array.Sort(times);
+    Console.WriteLine($"{q,-16} {hits,5}   {times[times.Length / 2],9:F2}   {times[(int)(times.Length * 0.95)],6:F2}");
+}
+
+// Scale check: the plan's target is p95 < 15 ms at 100,000 entries. Repeat the index 4x if it is smaller.
+if (index.FileCount > 0 && index.FileCount < 100_000)
+{
+    var factor = (int)Math.Ceiling(100_000.0 / index.FileCount);
+    var big = new IndexBuilder().Build(Enumerable.Repeat(roots[0], factor));
+    var t = new double[20];
+    search.Search(big, "customer");
+    for (var i = 0; i < t.Length; i++)
+    {
+        var s = Stopwatch.StartNew();
+        search.Search(big, "customer");
+        s.Stop();
+        t[i] = s.Elapsed.TotalMilliseconds;
+    }
+    Array.Sort(t);
+    Console.WriteLine();
+    Console.WriteLine($"Scale check: {big.FileCount:N0} files, query 'customer': median {t[t.Length / 2]:F2} ms, p95 {t[(int)(t.Length * 0.95)]:F2} ms");
+}
