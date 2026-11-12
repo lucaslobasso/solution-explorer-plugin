@@ -19,8 +19,8 @@ Each spike answers a question PLAN.md marks as unverified. Try it in the experim
 
 - **Question:** does "Close All Tabs" (and "Close All But This") close our document-area tool window?
 - **Try:** with the panel open, use Window > Close All Documents, then the tab context menu "Close All Tabs".
-- **Result:** TODO
-- **Decision:** TODO (if it closes: implement `IVsWindowFrameNotify3` re-show from the plan)
+- **Result (owner, 2026-11-12):** the tab did **not** survive Close All Tabs.
+- **Decision:** implement the re-show fallback (`IVsWindowFrameNotify3`, re-show and re-pin on close unless we closed it ourselves or the solution/IDE is closing). Scheduled in M2. The pane object survives a close, so scroll, selection and expansion are kept.
 
 ## Spike 3: Ctrl+L inside the window (PLAN.md 4.6)
 
