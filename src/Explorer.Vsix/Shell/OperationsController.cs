@@ -32,10 +32,12 @@ namespace Explorer.Vsix.Shell
 
         private readonly JoinableTaskFactory _jtf;
 
-        public OperationsController(JoinableTaskFactory jtf, ExplorerControl control, Func<ExplorerSession?> session, IProjectSync sync,
-            IRecycleBin bin, Action<string> status, Action<string> openFile)
+        private readonly IServiceProvider _pane;
+
+        public OperationsController(JoinableTaskFactory jtf, IServiceProvider pane, ExplorerControl control, Func<ExplorerSession?> session,
+            IProjectSync sync, IRecycleBin bin, Action<string> status, Action<string> openFile)
         {
-            _jtf = jtf; _control = control; _session = session; _sync = sync; _bin = bin; _status = status; _open = openFile;
+            _jtf = jtf; _pane = pane; _control = control; _session = session; _sync = sync; _bin = bin; _status = status; _open = openFile;
             DiffOpener.CleanOld();
         }
 
@@ -56,6 +58,7 @@ namespace Explorer.Vsix.Shell
                     case ExplorerCommand.Paste: Paste(); break;
                     case ExplorerCommand.OpenDiff: OpenDiff(); break;
                     case ExplorerCommand.RevealInSolution: RevealInSolution(); break;
+                    case ExplorerCommand.ShowMenu: ShowVsMenu(); break;
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
@@ -141,6 +144,20 @@ namespace Explorer.Vsix.Shell
                     exists ? name + " (working copy)" : "(deleted)");
             }).FileAndForget("explorer/diff");
         }
+
+        /// <summary>Visual Studio's own right-click menu for the current row (spike result recorded in docs/decisions.md).</summary>
+        private void ShowVsMenu()
+        {
+            var node = _control.ActiveView!.CurrentNode;
+            if (node == null) return;
+            var p = _control.MenuScreenPoint;
+            var result = VsContextMenu.Show(_pane, node, _session()!.Solution.Projects, (int)p.X, (int)p.Y);
+            LastMenuResult = result;
+            if (!result.Shown && result.Problem != null) _status(result.Problem);
+        }
+
+        /// <summary>What the last menu attempt did (read by the debug self-test).</summary>
+        internal static VsContextMenu.Result? LastMenuResult;
 
         private void RevealInSolution()
         {

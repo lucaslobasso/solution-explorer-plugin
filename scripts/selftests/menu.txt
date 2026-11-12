@@ -1,0 +1,31 @@
+# Spike: Visual Studio's own context menu for our rows (file, folder, project), and does the shell see our selection?
+wait 8000
+dump 00-start
+
+# Project row (Backend > Api)
+key Right
+dump 01-on-project
+menu 02-menu-project
+dump 02-after-project-menu
+
+# Folder row (Api > Controllers)
+key Right
+dump 03-on-folder
+menu 04-menu-folder
+dump 04-after-folder-menu
+
+# File row (Controllers > CustomerController.cs)
+key Right
+dump 05-on-file
+menu 06-menu-file
+dump 06-after-file-menu
+
+# A solution folder has no menu.
+key Left
+key Left
+key Left
+key Home
+dump 07-on-solution-folder
+menu 08-menu-solution-folder
+dump 08-after-solution-folder-menu
+done

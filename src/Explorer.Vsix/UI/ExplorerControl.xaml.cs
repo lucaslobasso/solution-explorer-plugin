@@ -16,7 +16,7 @@ using Explorer.Core.ViewModels;
 namespace Explorer.Vsix.UI
 {
     /// <summary>Things the user can ask for that need Visual Studio services; the shell carries them out.</summary>
-    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste, OpenDiff, RevealInSolution }
+    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste, OpenDiff, RevealInSolution, ShowMenu }
 
     public sealed class SearchResultItem
     {
@@ -655,6 +655,7 @@ namespace Explorer.Vsix.UI
                 e.Handled = true;
                 return;
             }
+            if (key == Key.Apps || (mods == ModifierKeys.Shift && key == Key.F10)) { RequestMenuFromKeyboard(); e.Handled = true; return; }
             if (mods != ModifierKeys.None && mods != ModifierKeys.Shift) return;
             e.Handled = HandleColumnKey(key);
         }
@@ -776,6 +777,33 @@ namespace Explorer.Vsix.UI
             if (TryResolveRow(sender, out var c, out var i)) _view!.Select(c, i);
             FocusColumns();
             e.Handled = true;
+        }
+
+        /// <summary>Screen position (device pixels) where the next Visual Studio context menu should appear.</summary>
+        public Point MenuScreenPoint { get; private set; }
+
+        private void OnRowRightClick(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is ListBoxItem && TryResolveRow(sender, out var c, out var i)) _view!.Select(c, i);
+            FocusColumns();
+            MenuScreenPoint = PointToScreen(e.GetPosition(this));
+            CommandRequested?.Invoke(ExplorerCommand.ShowMenu);
+            e.Handled = true;
+        }
+
+        /// <summary>Menu key / Shift+F10: open the menu for the current row, next to the mouse (or the middle of the window).</summary>
+        private void RequestMenuFromKeyboard()
+        {
+            var mouse = Mouse.GetPosition(this);
+            var inside = mouse.X >= 0 && mouse.Y >= 0 && mouse.X <= ActualWidth && mouse.Y <= ActualHeight;
+            MenuScreenPoint = PointToScreen(inside ? mouse : new Point(Math.Min(300, ActualWidth / 2), 120));
+            CommandRequested?.Invoke(ExplorerCommand.ShowMenu);
+        }
+
+        internal void SimulateMenu()
+        {
+            MenuScreenPoint = PointToScreen(new Point(150, 90));
+            CommandRequested?.Invoke(ExplorerCommand.ShowMenu);
         }
 
         private void OnRowDoubleClick(object sender, MouseButtonEventArgs e)

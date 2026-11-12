@@ -75,6 +75,7 @@ namespace Explorer.Vsix.UI
                         case "linked":
                             LinkedRenameDialog.TestChoice = ps => arg == "all" ? LinkedRenameChoice.RenameSelected : arg == "only" ? LinkedRenameChoice.RenameOnlyThis : LinkedRenameChoice.Cancel;
                             break;
+                        case "menu": await ShowMenuTest(c, dir, arg); break;
                         case "done": break;
                         default: log.AppendLine("  unknown command"); break;
                     }
@@ -85,6 +86,60 @@ namespace Explorer.Vsix.UI
                 log.AppendLine("ERROR: " + ex);
             }
             File.WriteAllText(Path.Combine(dir, "done.txt"), log.ToString());
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EndMenu();
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct Rect { public int Left, Top, Right, Bottom; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out Rect r);
+
+        private static long _menuElapsedMs = -1;
+
+        /// <summary>
+        /// Opens Visual Studio's context menu on the current row. A timer fires while the menu is up: it saves a screenshot
+        /// of the Visual Studio window (menus are separate windows, so a screen grab is the only way to see them) and then
+        /// closes the menu so the script can continue.
+        /// </summary>
+        private static async Task ShowMenuTest(ExplorerControl c, string dir, string name)
+        {
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                try
+                {
+                    var h = System.Diagnostics.Process.GetCurrentProcess().MainWindowHandle;
+                    if (GetWindowRect(h, out var r))
+                    {
+                        using (var bmp = new System.Drawing.Bitmap(r.Right - r.Left, r.Bottom - r.Top))
+                        using (var g = System.Drawing.Graphics.FromImage(bmp))
+                        {
+                            g.CopyFromScreen(r.Left, r.Top, 0, 0, bmp.Size);
+                            bmp.Save(Path.Combine(dir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                }
+                catch (Exception) { }
+                EndMenu();
+            };
+            timer.Start();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            c.SimulateMenu();
+            sw.Stop();
+            _menuElapsedMs = sw.ElapsedMilliseconds;
+            await Task.Delay(2600);
+        }
+
+        private static string SelectedItemInShell()
+        {
+            Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                var items = Dte()?.SelectedItems;
+                if (items == null || items.Count == 0) return "(nothing)";
+                return items.Count + " item(s), first: " + items.Item(1).Name;
+            }
+            catch (Exception ex) { return "(error " + ex.Message + ")"; }
         }
 
         private static EnvDTE80.DTE2? Dte() =>
@@ -157,6 +212,9 @@ namespace Explorer.Vsix.UI
             sb.AppendLine("activeWindow=" + ActiveWindowCaption());
             sb.AppendLine("explorerWindow=" + ExplorerWindowState());
             sb.AppendLine("hiddenEvents=" + ExplorerPackage.ReshowCount);
+            sb.AppendLine("shellSelection=" + SelectedItemInShell());
+            var menu = Shell.OperationsController.LastMenuResult;
+            if (menu != null) sb.AppendLine("lastMenu: shown=" + menu.Shown + " kind=" + menu.Kind + " problem=" + menu.Problem + " blockedMs=" + _menuElapsedMs);
             var trace = Shell.RoslynRenamer.LastTrace;
             if (trace.Length > 0) sb.AppendLine("renameTrace:\r\n" + trace);
             return sb.ToString();

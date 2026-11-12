@@ -32,8 +32,8 @@ Each spike answers a question PLAN.md marks as unverified. Try it in the experim
 ## Spike 4: right-click menu on our items (PLAN.md 2.1)
 
 - **Question:** can we show Visual Studio's own item menu for a project item from our window?
-- **Status:** not built in the M0 skeleton. Needs the hierarchy resolver (`IVsHierarchy` + item id) and the selection publisher, which are M3 pieces. Run this spike at the start of M3, or earlier if you want the risk answered first.
-- **Result:** TODO
+- **Status (2026-11-12):** built in `Shell/VsContextMenu.cs` (resolve hierarchy + item id, publish selection with `IVsTrackSelectionEx.OnSelectChangeEx`, `IVsUIShell.ShowContextMenu` with the shell's item/folder/project menu ids). Right-click, Menu key and Shift+F10 call it.
+- **Result so far:** the shell accepted the selection (`DTE.SelectedItems` named our row) and the menu opened (screenshot saved by the self-test). The call then blocked the self-test: Visual Studio's menu is not closed by `EndMenu`, so the scripted run hung. Not yet verified: that menu commands (Build, Properties, Set as Startup) act on our row, and the folder/file/solution-folder cases. Needs a manual try in the experimental instance, or a self-test that closes the menu another way.
 
 ## Spike 5: JSON library (PLAN.md section 3)
 
