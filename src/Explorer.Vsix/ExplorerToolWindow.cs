@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Explorer.Vsix.UI;
 using Microsoft.VisualStudio.Shell;
 
 namespace Explorer.Vsix
@@ -9,7 +10,16 @@ namespace Explorer.Vsix
         public ExplorerToolWindow() : base(null)
         {
             Caption = "Explorer";
-            Content = new SpikePanel(this);
+            Control = new ExplorerControl();
+            Content = Control;
+        }
+
+        internal ExplorerControl Control { get; }
+
+        public override void OnToolWindowCreated()
+        {
+            base.OnToolWindowCreated();
+            (Package as ExplorerPackage)?.WireWindow(this);
         }
     }
 }

@@ -3,6 +3,9 @@
     <TargetFramework>net472</TargetFramework>
     <LangVersion>latest</LangVersion>
     <UseWpf>true</UseWpf>
+    <Nullable>enable</Nullable>
+    <!-- The WPF control uses its own Dispatcher deliberately (it is not Visual Studio's JoinableTaskFactory domain). -->
+    <NoWarn>$(NoWarn);VSTHRD001;VSTHRD110</NoWarn>
     <RootNamespace>Explorer.Vsix</RootNamespace>
     <AssemblyName>Explorer.Vsix</AssemblyName>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>

@@ -2,6 +2,9 @@ using System;
 using System.ComponentModel.Design;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Explorer.Vsix.Shell;
+using Explorer.Vsix.UI;
+using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
@@ -10,10 +13,10 @@ namespace Explorer.Vsix
 {
     /// <summary>
     /// Package entry point. Loads in the background so Visual Studio startup and solution load are
-    /// never blocked (spec section 9).
+    /// never blocked (spec section 9). The file index is only built once the explorer is first shown.
     /// </summary>
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [InstalledProductRegistration("Solution Explorer Plus", "Full-screen, keyboard-first Solution Explorer replacement.", "0.0.1")]
+    [InstalledProductRegistration("Solution Explorer Plus", "Full-screen, keyboard-first Solution Explorer replacement.", "0.1.0")]
     [ProvideMenuResource("Menus.ctmenu", 1)]
     // Style = MDI + the document-well window puts the tool window in the editor area, like a document tab.
     [ProvideToolWindow(typeof(ExplorerToolWindow),
@@ -28,28 +31,137 @@ namespace Explorer.Vsix
         public const int ShowExplorerCommandId = 0x0100;
         private const string DocumentWellGuid = "3ae79031-e1bc-11d0-8f78-00a0c9110057";
 
+        private SessionHost? _host;
+        private readonly FrameTracker _tracker = new FrameTracker();
+        private IVsUIShell7? _shell7;
+        private uint _frameEventsCookie;
+        private ExplorerControl? _control;
+
         protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
 
+            _host = new SessionHost(this);
+            await _host.InitializeAsync();
+
+            _shell7 = await GetServiceAsync(typeof(SVsUIShell)) as IVsUIShell7;
+            if (_shell7 != null) _frameEventsCookie = _shell7.AdviseWindowFrameEvents(_tracker);
+
             if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService commands)
             {
                 var id = new CommandID(new Guid(CommandSetGuidString), ShowExplorerCommandId);
-                commands.AddCommand(new MenuCommand((s, e) => ShowExplorer(), id));
+                commands.AddCommand(new MenuCommand((s, e) => Toggle(), id));
             }
         }
 
-        private void ShowExplorer()
+        /// <summary>Called by the tool window once it exists: pin it and connect the screen to the session.</summary>
+        internal void WireWindow(ExplorerToolWindow window)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (window.Frame is IVsWindowFrame frame)
+            {
+                _tracker.ExplorerFrame = frame;
+                // Pinned tabs sit at the left and survive "Close All But Pinned" (spike 1).
+                frame.SetProperty((int)__VSFPROPID5.VSFPROPID_IsPinned, true);
+            }
+
+            var control = _control = window.Control;
+            control.OpenFileRequested += OpenFile;
+            control.KeyHintAccepted += OnKeyHintAccepted;
+            control.KeyHintDismissed += OnKeyHintDismissed;
+            control.KeyHintVisible = !KeyAssigner.WasOffered;
+
+            if (_host != null)
+            {
+                _host.SessionChanged += s => control.Bind(s);
+                _host.Want();
+                control.Bind(_host.Current);
+            }
+        }
+
+        private void Toggle()
         {
             JoinableTaskFactory.RunAsync(async () =>
             {
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+
+                var current = ActiveFrame();
+                if (_tracker.IsExplorer(current))
+                {
+                    // Already in the explorer: go back to the file we came from.
+                    if (_tracker.LastDocument != null) ErrorHandler.ThrowOnFailure(_tracker.LastDocument.Show());
+                    return;
+                }
+
+                _tracker.RememberCurrentDocument(current);
                 var window = await ShowToolWindowAsync(typeof(ExplorerToolWindow), 0, create: true, cancellationToken: DisposalToken);
                 await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
                 if (window?.Frame is IVsWindowFrame frame)
                 {
-                    Microsoft.VisualStudio.ErrorHandler.ThrowOnFailure(frame.Show());
+                    ErrorHandler.ThrowOnFailure(frame.Show());
+                    _control?.FocusColumns();
                 }
-            }).FileAndForget("explorer/show");
+            }).FileAndForget("explorer/toggle");
+        }
+
+        private static IVsWindowFrame? ActiveFrame()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (!(Package.GetGlobalService(typeof(SVsShellMonitorSelection)) is IVsMonitorSelection mon)) return null;
+            mon.GetCurrentElementValue((uint)VSConstants.VSSELELEMID.SEID_WindowFrame, out var value);
+            return value as IVsWindowFrame;
+        }
+
+        private void OpenFile(string path)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                VsShellUtilities.OpenDocument(this, path);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Could not open " + System.IO.Path.GetFileName(path) + ": " + ex.Message);
+            }
+        }
+
+        private void OnKeyHintAccepted()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var error = KeyAssigner.Assign();
+            if (error == null)
+            {
+                KeyAssigner.MarkOffered();
+                if (_control != null) _control.KeyHintVisible = false;
+                SetStatus("Ctrl+Alt+L now opens and leaves Solution Explorer Plus. The built-in one is still in the View menu.");
+            }
+            else
+            {
+                SetStatus("Could not assign Ctrl+Alt+L: " + error);
+            }
+        }
+
+        private void OnKeyHintDismissed()
+        {
+            KeyAssigner.MarkOffered();
+            if (_control != null) _control.KeyHintVisible = false;
+        }
+
+        private static void SetStatus(string text)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (Package.GetGlobalService(typeof(SVsStatusbar)) is IVsStatusbar bar) bar.SetText(text);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                if (_shell7 != null && _frameEventsCookie != 0) _shell7.UnadviseWindowFrameEvents(_frameEventsCookie);
+                _host?.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }
