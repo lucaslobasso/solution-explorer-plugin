@@ -6,6 +6,40 @@ using Explorer.Core.Search;
 
 // Benchmark tool (PLAN.md sections 3 and 4.9). Usage: Explorer.Bench <folder> [<folder> ...]
 // Indexes real folders and prints build time, memory held by the index, and search timings.
+// "<solution> --session": open the solution the way the extension does (views, index, git for every repo) and report
+// managed memory, time until ready and git status time. Read-only: git status only, and the session is not disposed so
+// nothing is written into the solution's .vs folder.
+if (args.Length == 2 && args[1] == "--session")
+{
+    GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+    var memBefore = GC.GetTotalMemory(true);
+    var swOpen = Stopwatch.StartNew();
+    var noConfig = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "slnexp-bench-none", "config.json");
+    var session = Explorer.Core.ExplorerSession.Open(args[0], noConfig);
+    var openMs = swOpen.ElapsedMilliseconds;
+    while (!session.IndexReady && swOpen.Elapsed.TotalSeconds < 120) System.Threading.Thread.Sleep(10);
+    var indexMs = swOpen.ElapsedMilliseconds;
+    var git = session.Git;
+    while (git != null && git.Repositories.Any(r => r.State == null) && swOpen.Elapsed.TotalSeconds < 120) System.Threading.Thread.Sleep(10);
+    var gitMs = swOpen.ElapsedMilliseconds;
+    System.Threading.Thread.Sleep(500);
+    GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+    var memAfter = GC.GetTotalMemory(true);
+
+    Console.WriteLine($"Session opened in {openMs} ms; index ready after {indexMs} ms; git status for all repos after {gitMs} ms");
+    Console.WriteLine($"Views: {session.Views.Count}   Files: {session.Index.FileCount:N0}   Managed memory added: {(memAfter - memBefore) / 1048576.0:F2} MB");
+    if (git == null) Console.WriteLine("Git: not installed");
+    else foreach (var r in git.Repositories)
+        Console.WriteLine($"Repo {r.Name,-28} branch {r.Branch,-24} {r.State?.Status.Files.Count ?? -1} changed");
+    if (git != null && git.Repositories.Count > 0)
+    {
+        var swCmp = Stopwatch.StartNew();
+        var cmp = git.CompareWithBase(git.Repositories[0]);
+        Console.WriteLine($"Branch comparison for {git.Repositories[0].Name}: base {cmp.BaseRef ?? "(none)"}, {cmp.Files.Count} files, {swCmp.ElapsedMilliseconds} ms");
+    }
+    return;
+}
+
 // A .sln/.slnx argument prints the solution structure and indexes the folder it lives in.
 if (args.Length == 1 && (args[0].EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || args[0].EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)))
 {

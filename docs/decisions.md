@@ -56,3 +56,28 @@ Each spike answers a question PLAN.md marks as unverified. Try it in the experim
 - **NuGet:** the machine-wide NuGet config lists a missing local source and a Telerik feed that fails, so restore fails everywhere. The repo has its own `nuget.config` that uses nuget.org only.
 - **Package size:** the M0 VSIX is about 33 KB (target: under 1 MB).
 - **Deploys cleanly:** `msbuild /p:DeployExtension=true` installs the extension into the experimental hive (`%LOCALAPPDATA%\Microsoft\VisualStudio\18.0_*Exp\Extensions`). The generated pkgdef registers the tool window with `Style=MDI` in the document well and the package with background loading. Whether the window actually opens and behaves as expected has **not** been tried; that is what the spikes above are for.
+
+## Results (2026-11-12)
+
+- **Spike 5, JSON library: decided.** Newtonsoft.Json 13.x. Visual Studio 2026 ships 13.0.4 in `Common7\IDE\PrivateAssemblies`, which its processes search, so the VSIX does not bundle it (`ExcludeAssets="runtime"`). Works at runtime in the Dev hive. `System.Text.Json` was not needed.
+- **Spike 6, install on Visual Studio 2022:** still not tested (no working 2022 on this machine). The manifest targets `[17.10,)`.
+- **Changed from the plan:** the solution skeleton comes from reading the `.sln`/`.slnx` file in the core, not from `IVsSolution` hierarchies. It is host-free, testable, 27 ms for 41 projects, and unaffected by project load state.
+- **Rename:** C# files go through `Renamer.RenameDocumentAsync` on Visual Studio's own workspace. `TryApplyChanges` is refused if called right after another rename (about 170 ms later), so it retries on a fresh solution (up to 6 times); without that the second rename fell back to a plain file move and left the class unrenamed.
+- **Roslyn packages:** compile-time only (`Microsoft.VisualStudio.LanguageServices` 4.14, `ExcludeAssets="runtime"`); nothing bundled. VS 2026 ships Roslyn 5.12; the code uses only calls present since 4.2.
+- **Build tools:** `Microsoft.VSSDK.BuildTools` 18.11/18.12 depend on analyzer versions nuget.org did not have; 18.9.820 is used.
+- **Close All Tabs** closes our tab; it is shown again at once (pinned, no focus steal), selection intact. In `windowMode: "toggle"` it is deliberately not re-shown.
+
+## Measurements on the real solution (ControlGAS.SolutionFULL.sln, 41 projects)
+
+| What | Result | Target |
+|---|---|---|
+| Open session (read solution, config, views, start index and git) | 1.3 s, on a background thread | not on the UI thread |
+| Managed memory added (index, 4 views, git state) | 6.9 MB (7,136 files) | under 50 MB |
+| Index only | 0.88 MB for 8,666 files (106 bytes/file), built in about 0.2 s | |
+| Search per keystroke | 0.4–2.2 ms median; 6.1 ms median / 6.4 ms p95 at 104,000 files | under 15 ms p95 |
+| C# kind scan (interface/enum/class) | 5,043 files: 0.34 s warm (0.07 ms/file); the first scan after a cold start took 35 s (disk-bound), runs in the background on two low-priority threads, then cached under `.vs` | |
+| Git status, one repo | ready within the session open above | background, debounced |
+| Branch comparison against base | 736 ms for 2,401 changed files (base `origin/master`) | |
+| Extension package | about 250 KB | under 1 MB |
+
+Not measured: Visual Studio's own memory and startup with the extension on and off.
