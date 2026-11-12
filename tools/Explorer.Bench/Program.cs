@@ -6,6 +6,23 @@ using Explorer.Core.Search;
 
 // Benchmark tool (PLAN.md sections 3 and 4.9). Usage: Explorer.Bench <folder> [<folder> ...]
 // Indexes real folders and prints build time, memory held by the index, and search timings.
+// A .sln/.slnx argument prints the solution structure and indexes the folder it lives in.
+if (args.Length == 1 && (args[0].EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || args[0].EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)))
+{
+    var lister = new Explorer.Core.Model.DirectoryLister(IndexBuilder.DefaultNoise);
+    var t0 = Stopwatch.StartNew();
+    var sln = Explorer.Core.Model.SolutionReader.Load(args[0], lister);
+    t0.Stop();
+    Console.WriteLine($"Solution {sln.Name}: {sln.Roots.Count} top-level nodes, {sln.Projects.Count} projects, read in {t0.ElapsedMilliseconds} ms");
+    void Print(Explorer.Core.Model.ExplorerNode n, int depth)
+    {
+        if (depth > 1) return;
+        Console.WriteLine($"{new string(' ', depth * 2)}[{n.Kind}] {n.Name}" + (n.Kind == Explorer.Core.Model.NodeKind.SolutionFolder ? $" ({n.GetChildren().Count})" : ""));
+        if (n.Kind == Explorer.Core.Model.NodeKind.SolutionFolder) foreach (var c in n.GetChildren()) Print(c, depth + 1);
+    }
+    foreach (var r in sln.Roots) Print(r, 0);
+    args = new[] { sln.Directory };
+}
 var roots = args.Length > 0 ? args : new[] { Environment.CurrentDirectory };
 
 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
