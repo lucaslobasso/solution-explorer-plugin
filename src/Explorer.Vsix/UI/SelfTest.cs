@@ -135,6 +135,39 @@ namespace Explorer.Vsix.UI
             await Task.Delay(2600);
         }
 
+        /// <summary>Where in the menu bar "Solution Explorer Plus" entries are (e.g. "View > Solution Explorer Plus").</summary>
+        private static string FindMenuEntries()
+        {
+            Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
+            var found = new System.Collections.Generic.List<string>();
+            try
+            {
+                var bars = Dte()?.CommandBars as Microsoft.VisualStudio.CommandBars.CommandBars;
+                if (bars == null) return "(no command bars)";
+                var menuBar = bars["MenuBar"];
+                Walk(menuBar.Controls, "", 0, found);
+            }
+            catch (Exception ex) { return "(error " + ex.Message + ")"; }
+            return found.Count == 0 ? "(none found)" : string.Join(" | ", found);
+        }
+
+        private static void Walk(Microsoft.VisualStudio.CommandBars.CommandBarControls controls, string path, int depth, System.Collections.Generic.List<string> found)
+        {
+            Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
+            if (depth > 3) return;
+            foreach (Microsoft.VisualStudio.CommandBars.CommandBarControl c in controls)
+            {
+                string caption;
+                try { caption = (c.Caption ?? "").Replace("&", ""); } catch { continue; }
+                if (caption.IndexOf("Solution Explorer Plus", StringComparison.OrdinalIgnoreCase) >= 0)
+                    found.Add(path + caption + (c.Visible ? "" : " [hidden]") + (c.Enabled ? "" : " [disabled]"));
+                if (c is Microsoft.VisualStudio.CommandBars.CommandBarPopup popup)
+                {
+                    try { Walk(popup.Controls, path + caption + " > ", depth + 1, found); } catch { }
+                }
+            }
+        }
+
         private static string SelectedItemInShell()
         {
             Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
@@ -218,6 +251,7 @@ namespace Explorer.Vsix.UI
             sb.AppendLine("explorerWindow=" + ExplorerWindowState());
             sb.AppendLine("hiddenEvents=" + ExplorerPackage.ReshowCount);
             sb.AppendLine("shellSelection=" + SelectedItemInShell());
+            sb.AppendLine("menuEntries=" + FindMenuEntries());
             try
             {
                 var startup = Dte()?.Solution?.SolutionBuild?.StartupProjects as Array;

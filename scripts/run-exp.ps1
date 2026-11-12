@@ -56,17 +56,19 @@ try {
         $installerLog = Get-ChildItem $env:TEMP -Filter 'dd_VSIXInstaller_*.log' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
         Fail "The Visual Studio extension installer failed (exit code $($p.ExitCode)). Its log: $($installerLog.FullName)"
     }
-    Say '  installed' 'Green'
+    Say '  installed; refreshing the instance menus (about 10 seconds)...' 'Green'
+    & $devenv /rootsuffix $Hive /updateconfiguration 2>&1 | Out-Null
 
     # 3. Start the experimental instance
-    if ($NoLaunch) { Say 'Done (-NoLaunch). Start the experimental instance yourself with:  devenv /rootsuffix ' + $Hive 'Green'; exit 0 }
+    if ($NoLaunch) { Say ('Done (-NoLaunch). Start the experimental instance yourself with:  devenv /rootsuffix ' + $Hive) 'Green'; exit 0 }
     Say 'Step 3/3: starting the experimental Visual Studio...' 'Cyan'
     $args = @('/rootsuffix', $Hive)
     if ($Solution) { $args += "`"$Solution`"" }
     Start-Process $devenv -ArgumentList $args
     Say ''
     Say 'Visual Studio is starting in a separate window (it can take half a minute).' 'Green'
-    Say 'In it: open a solution (File > Open), then use View > Solution Explorer Plus.' 'Green'
+    Say 'In it: open a solution (File > Open), then use View > Solution Explorer Plus (also under Tools).' 'Green'
+    Say 'If you cannot find it: press Ctrl+Q and type "Solution Explorer Plus", or check Extensions > Manage Extensions.' 'Green'
     Say 'Keys: Ctrl+L search, Alt+1..9 views, F2 rename, Ctrl+D diff. Full list in README.md.' 'Green'
 }
 catch {

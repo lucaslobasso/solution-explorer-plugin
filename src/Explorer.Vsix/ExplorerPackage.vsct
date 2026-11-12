@@ -8,6 +8,10 @@
       <Group guid="guidExplorerCmdSet" id="ViewGroup" priority="0x0100">
         <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_VIEW" />
       </Group>
+      <!-- A second home for the same commands, in case the View menu is crowded or cached: Tools. -->
+      <Group guid="guidExplorerCmdSet" id="ToolsGroup" priority="0x0100">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
     </Groups>
 
     <Buttons>
@@ -30,10 +34,20 @@
     </Buttons>
   </Commands>
 
+  <CommandPlacements>
+    <CommandPlacement guid="guidExplorerCmdSet" id="ShowExplorerCommandId" priority="0x0100">
+      <Parent guid="guidExplorerCmdSet" id="ToolsGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidExplorerCmdSet" id="RevealCommandId" priority="0x0101">
+      <Parent guid="guidExplorerCmdSet" id="ToolsGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
+
   <Symbols>
     <GuidSymbol name="guidExplorerPackage" value="{b3a2f8d1-6c0e-4d57-9a1b-2e7c4f9d8a30}" />
     <GuidSymbol name="guidExplorerCmdSet" value="{5e9d4c72-1a38-4f6b-b0d2-8c3a7e1f6b94}">
       <IDSymbol name="ViewGroup" value="0x1000" />
+      <IDSymbol name="ToolsGroup" value="0x1001" />
       <IDSymbol name="ShowExplorerCommandId" value="0x0100" />
       <IDSymbol name="RevealCommandId" value="0x0101" />
     </GuidSymbol>
