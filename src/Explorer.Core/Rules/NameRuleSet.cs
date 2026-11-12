@@ -9,16 +9,18 @@ namespace Explorer.Core.Rules
 {
     public readonly struct RoleMatch
     {
-        public RoleMatch(string roleId, string name, int nameStart, int nameLength)
+        public RoleMatch(string roleId, string name, int nameStart, int nameLength, bool inFileName)
         {
-            RoleId = roleId; Name = name; NameStart = nameStart; NameLength = nameLength;
+            RoleId = roleId; Name = name; NameStart = nameStart; NameLength = nameLength; InFileName = inFileName;
         }
         public string RoleId { get; }
         /// <summary>The captured custom part, e.g. "Customer" for ICustomerService.cs.</summary>
         public string Name { get; }
-        /// <summary>Where the custom part sits inside the file name (for smart rename preselection).</summary>
+        /// <summary>Where the custom part starts: inside the file name when <see cref="InFileName"/>, otherwise inside the whole path.</summary>
         public int NameStart { get; }
         public int NameLength { get; }
+        /// <summary>False when the custom part is a folder name, as in Views/{name}/*.</summary>
+        public bool InFileName { get; }
     }
 
     /// <summary>
@@ -60,6 +62,10 @@ namespace Explorer.Core.Rules
 
         public bool HasGroup(string group) => _groups.ContainsKey(group);
 
+        /// <summary>The first link group that contains this role, or null.</summary>
+        public string? GroupContaining(string roleId) =>
+            _groups.FirstOrDefault(g => g.Value.Contains(roleId)).Key;
+
         public bool IsRoleInGroup(string group, string roleId) =>
             _groups.TryGetValue(group, out var set) && set.Contains(roleId);
 
@@ -83,9 +89,12 @@ namespace Explorer.Core.Rules
             }
             if (best == null || bestMatch == null) return null;
 
-            // For file-name patterns the position is relative to the file name, which is what rename needs.
             var g = bestMatch.Groups["name"];
-            return new RoleMatch(best.Id, g.Value, g.Index, g.Length);
+            if (best.OnFileName) return new RoleMatch(best.Id, g.Value, g.Index, g.Length, true);
+            var fileNameStart = slash + 1;
+            return g.Index >= fileNameStart
+                ? new RoleMatch(best.Id, g.Value, g.Index - fileNameStart, g.Length, true)
+                : new RoleMatch(best.Id, g.Value, g.Index, g.Length, false);
         }
 
         /// <summary>Do two paths belong to the same feature (same captured name, roles linked by the group)?</summary>

@@ -2,11 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Explorer.Core;
 using Explorer.Core.Model;
 using Explorer.Core.Operations;
 using Explorer.Vsix.UI;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Threading;
+using Task = System.Threading.Tasks.Task;
 
 namespace Explorer.Vsix.Shell
 {
@@ -25,10 +29,12 @@ namespace Explorer.Vsix.Shell
         private ClipboardMode _clipMode;
         private List<string> _clipPaths = new List<string>();
 
-        public OperationsController(ExplorerControl control, Func<ExplorerSession?> session, IProjectSync sync, IRecycleBin bin,
-            Action<string> status, Action<string> openFile)
+        private readonly JoinableTaskFactory _jtf;
+
+        public OperationsController(JoinableTaskFactory jtf, ExplorerControl control, Func<ExplorerSession?> session, IProjectSync sync,
+            IRecycleBin bin, Action<string> status, Action<string> openFile)
         {
-            _control = control; _session = session; _sync = sync; _bin = bin; _status = status; _open = openFile;
+            _jtf = jtf; _control = control; _session = session; _sync = sync; _bin = bin; _status = status; _open = openFile;
         }
 
         public void Execute(ExplorerCommand command)
@@ -163,16 +169,75 @@ namespace Explorer.Vsix.Shell
         {
             newName = newName.Trim();
             if (string.Equals(newName, Path.GetFileName(oldPath), StringComparison.Ordinal)) return;
-            var newPath = Path.Combine(Path.GetDirectoryName(oldPath) ?? "", newName);
-            var isDir = node.Kind == NodeKind.Folder;
-            if (isDir) Directory.Move(oldPath, newPath); else File.Move(oldPath, newPath);
-            _sync.OnChanged(new[]
+            _jtf.RunAsync(() => RenameFlowAsync(node.Kind == NodeKind.Folder, oldPath, newName)).FileAndForget("explorer/rename");
+        }
+
+        private async Task RenameFlowAsync(bool isDir, string oldPath, string newName)
+        {
+            await _jtf.SwitchToMainThreadAsync();
+            var session = _session();
+            if (session == null) return;
+            var oldName = Path.GetFileName(oldPath);
+
+            // Linked rename (optional): propose the related files, let the user choose and fix names first.
+            var proposals = new List<RenameProposal>();
+            if (!isDir && session.Config.Settings?.LinkedRename != false && session.IndexReady)
+                proposals = LinkedRenamePlanner.Plan(session.Index, session.Rules, oldPath, oldName, newName);
+
+            var applyOthers = false;
+            if (proposals.Count > 0)
             {
-                new FileChange(oldPath, FileChangeKind.Removed, isDir),
-                new FileChange(newPath, FileChangeKind.Added, isDir),
-            });
-            Refresh(newPath);
-            _status("Renamed to " + newName);
+                var choice = LinkedRenameDialog.Show(oldName, newName, proposals);
+                if (choice == LinkedRenameChoice.Cancel) return;
+                applyOthers = choice == LinkedRenameChoice.RenameSelected;
+            }
+
+            var failures = new List<string>();
+            var done = 0;
+            var mainNewPath = Path.Combine(Path.GetDirectoryName(oldPath) ?? "", newName);
+            if (await RenameOneAsync(oldPath, newName, isDir, failures)) done++;
+            else { _status("Could not rename " + oldName + ": " + string.Join("; ", failures)); return; }
+
+            if (applyOthers)
+            {
+                foreach (var p in proposals.Where(p => p.Selected && p.Conflict == null && p.NewName.Length > 0 && p.NewName != p.OldName))
+                {
+                    var problem = ValidateName(p.NewName, p.OldPath, p.OldName);
+                    if (problem != null) { failures.Add(p.OldName + ": " + problem); continue; }
+                    if (await RenameOneAsync(p.OldPath, p.NewName, p.IsFolder, failures)) done++;
+                }
+            }
+
+            Refresh(mainNewPath);
+            _status(failures.Count == 0
+                ? "Renamed " + done + " item(s)."
+                : "Renamed " + done + " item(s); " + failures.Count + " could not be renamed: " + string.Join("; ", failures));
+        }
+
+        /// <summary>C# files go through Visual Studio's refactoring (type and references follow); everything else is renamed on disk.</summary>
+        private async Task<bool> RenameOneAsync(string path, string newName, bool isDir, List<string> failures)
+        {
+            var newPath = Path.Combine(Path.GetDirectoryName(path.TrimEnd('\\')) ?? "", newName);
+            try
+            {
+                if (!isDir && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && newName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    && await RoslynRenamer.TryRenameAsync(path, newName, CancellationToken.None))
+                    return true;
+
+                await _jtf.SwitchToMainThreadAsync();
+                if (isDir) Directory.Move(path, newPath); else File.Move(path, newPath);
+                _sync.OnChanged(new[]
+                {
+                    new FileChange(path, FileChangeKind.Removed, isDir),
+                    new FileChange(newPath, FileChangeKind.Added, isDir),
+                });
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                failures.Add(Path.GetFileName(path) + ": " + ex.Message);
+                return false;
+            }
         }
 
         // ---- delete ----------------------------------------------------------------------------

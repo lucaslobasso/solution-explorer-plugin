@@ -90,6 +90,8 @@ namespace Explorer.Core.Config
     public sealed class SettingsConfig
     {
         public bool? VimKeys { get; set; }
+        /// <summary>After renaming a file, propose renaming the related files too (default on; the proposal can be declined).</summary>
+        public bool? LinkedRename { get; set; }
         /// <summary>top, bottom, left or right.</summary>
         public string? ViewStrip { get; set; }
         /// <summary>"tab" (default) or "toggle".</summary>

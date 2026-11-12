@@ -1,0 +1,21 @@
+# Smart rename + linked rename on a copy of the sample solution: CustomerController -> ClientController should offer
+# CustomerRepository and ICustomerRepository, and rename the types and their references through Visual Studio's engine.
+wait 6000
+# Backend > Api > Controllers > CustomerController.cs
+key Right
+key Right
+key Right
+dump 00-on-controllers
+key Right
+dump 01-on-file
+
+cmd Rename
+dump 02-rename-prompt
+# The selection should be the custom part only: "Customer" in CustomerController.cs
+prompt ClientController.cs
+linked all
+enter
+wait 5000
+dump 03-after-rename
+shot 03-after-rename
+done

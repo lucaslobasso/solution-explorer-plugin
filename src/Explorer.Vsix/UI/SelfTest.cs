@@ -71,6 +71,9 @@ namespace Explorer.Vsix.UI
                         case "enter": c.AcceptPrompt(); await Task.Delay(1500); break;
                         case "confirm": ConfirmDialog.TestAnswer = arg == "yes"; break;
                         case "extend": c.ActiveView?.ExtendMark(int.Parse(arg)); await Task.Delay(150); break;
+                        case "linked":
+                            LinkedRenameDialog.TestChoice = ps => arg == "all" ? LinkedRenameChoice.RenameSelected : arg == "only" ? LinkedRenameChoice.RenameOnlyThis : LinkedRenameChoice.Cancel;
+                            break;
                         case "done": break;
                         default: log.AppendLine("  unknown command"); break;
                     }
@@ -144,6 +147,7 @@ namespace Explorer.Vsix.UI
             if (marked.Count > 0) sb.AppendLine("marked=[" + string.Join(",", marked) + "]");
             if (c.IsPrompting) sb.AppendLine("prompt='" + c.PromptTitleText + "' text='" + c.PromptText + "' selected='" + c.PromptSelection + "' error='" + c.PromptErrorText + "'");
             if (ConfirmDialog.LastHeading != null) sb.AppendLine("lastConfirm='" + ConfirmDialog.LastHeading + "' lines=[" + string.Join(" | ", ConfirmDialog.LastLines ?? new string[0]) + "]");
+            if (LinkedRenameDialog.LastLines != null) sb.AppendLine("lastLinkedRename=[" + string.Join(" | ", LinkedRenameDialog.LastLines) + "]");
             sb.AppendLine("search='" + c.SearchText + "' results=" + c.Results.Count + " inSearch=" + c.InSearch);
             foreach (var r in c.Results.Take(5)) sb.AppendLine("  result " + r.Name + "  (" + r.Folder + ")");
             sb.AppendLine("status=" + c.StatusLine);
@@ -151,6 +155,8 @@ namespace Explorer.Vsix.UI
             sb.AppendLine("activeWindow=" + ActiveWindowCaption());
             sb.AppendLine("explorerWindow=" + ExplorerWindowState());
             sb.AppendLine("hiddenEvents=" + ExplorerPackage.ReshowCount);
+            var trace = Shell.RoslynRenamer.LastTrace;
+            if (trace.Length > 0) sb.AppendLine("renameTrace:\r\n" + trace);
             return sb.ToString();
         }
     }

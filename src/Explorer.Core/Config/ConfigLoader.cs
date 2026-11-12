@@ -134,6 +134,7 @@ namespace Explorer.Core.Config
             return new SettingsConfig
             {
                 VimKeys = higher.VimKeys ?? lower.VimKeys,
+                LinkedRename = higher.LinkedRename ?? lower.LinkedRename,
                 ViewStrip = higher.ViewStrip ?? lower.ViewStrip,
                 WindowMode = higher.WindowMode ?? lower.WindowMode,
             };
