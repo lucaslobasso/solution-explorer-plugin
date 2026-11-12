@@ -46,6 +46,7 @@ namespace Explorer.Vsix
 
             _shell7 = await GetServiceAsync(typeof(SVsUIShell)) as IVsUIShell7;
             if (_shell7 != null) _frameEventsCookie = _shell7.AdviseWindowFrameEvents(_tracker);
+            _tracker.ExplorerHidden += OnExplorerHidden;
 
             if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService commands)
             {
@@ -102,6 +103,43 @@ namespace Explorer.Vsix
                     _control?.FocusColumns();
                 }
             }).FileAndForget("explorer/toggle");
+        }
+
+        // "Close All Tabs" closes our document-area window and Visual Studio does not let a window refuse
+        // that (spike 2), so the explorer simply comes back right away, pinned, without taking focus.
+        private DateTime _lastReshow = DateTime.MinValue;
+
+        /// <summary>How many times the explorer had to be brought back after being closed (shown in the debug self-test).</summary>
+        internal static int ReshowCount;
+
+        private void OnExplorerHidden()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            System.Threading.Interlocked.Increment(ref ReshowCount);
+            if (IsShuttingDown()) return;
+            if (DateTime.UtcNow - _lastReshow < TimeSpan.FromMilliseconds(500)) return; // never fight a loop
+            _lastReshow = DateTime.UtcNow;
+
+            JoinableTaskFactory.RunAsync(async () =>
+            {
+                await Task.Delay(150);
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                if (IsShuttingDown()) return;
+                var window = await ShowToolWindowAsync(typeof(ExplorerToolWindow), 0, create: true, cancellationToken: DisposalToken);
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                if (window?.Frame is IVsWindowFrame frame)
+                {
+                    frame.ShowNoActivate();
+                    frame.SetProperty((int)__VSFPROPID5.VSFPROPID_IsPinned, true);
+                }
+            }).FileAndForget("explorer/reshow");
+        }
+
+        private static bool IsShuttingDown()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (!(Package.GetGlobalService(typeof(SVsShell)) is IVsShell shell)) return false;
+            return shell.GetProperty((int)__VSSPROPID6.VSSPROPID_ShutdownStarted, out var v) == VSConstants.S_OK && v is bool b && b;
         }
 
         private static IVsWindowFrame? ActiveFrame()

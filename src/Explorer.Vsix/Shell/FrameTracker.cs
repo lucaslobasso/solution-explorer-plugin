@@ -46,7 +46,13 @@ namespace Explorer.Vsix.Shell
             if (ReferenceEquals(frame, LastDocument)) LastDocument = null;
         }
 
-        public void OnFrameIsVisibleChanged(IVsWindowFrame frame, bool newIsVisible) { }
+        /// <summary>Raised on the UI thread when the explorer tab was closed or hidden (not merely moved behind another tab).</summary>
+        public event Action? ExplorerHidden;
+
+        public void OnFrameIsVisibleChanged(IVsWindowFrame frame, bool newIsVisible)
+        {
+            if (!newIsVisible && IsExplorer(frame)) ExplorerHidden?.Invoke();
+        }
         public void OnFrameIsOnScreenChanged(IVsWindowFrame frame, bool newIsOnScreen) { }
     }
 }

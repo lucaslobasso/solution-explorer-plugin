@@ -56,6 +56,7 @@ namespace Explorer.Vsix.UI
                         case "shot": await Task.Delay(300); Shot(c, Path.Combine(dir, arg + ".png")); break;
                         case "dump": File.WriteAllText(Path.Combine(dir, arg + ".txt"), Dump(c)); break;
                         case "toggle": RunVsCommand("View.SolutionExplorerPlus"); await Task.Delay(1200); break;
+                        case "closeall": RunVsCommand("Window.CloseAllDocuments"); await Task.Delay(1800); break;
                         case "done": break;
                         default: log.AppendLine("  unknown command"); break;
                     }
@@ -81,6 +82,23 @@ namespace Explorer.Vsix.UI
         {
             Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
             try { return Dte()?.ActiveWindow?.Caption ?? "(none)"; } catch (Exception ex) { return "(error " + ex.Message + ")"; }
+        }
+
+        private static string ExplorerWindowState()
+        {
+            Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                var dte = Dte();
+                if (dte == null) return "(no dte)";
+                for (var i = 1; i <= dte.Windows.Count; i++)
+                {
+                    var w = dte.Windows.Item(i);
+                    if (w.Caption == "Explorer") return "visible=" + w.Visible + " linkable=" + w.Linkable;
+                }
+                return "not found";
+            }
+            catch (Exception ex) { return "(error " + ex.Message + ")"; }
         }
 
         private static void Shot(ExplorerControl c, string path)
@@ -109,6 +127,8 @@ namespace Explorer.Vsix.UI
             foreach (var r in c.Results.Take(5)) sb.AppendLine("  result " + r.Name + "  (" + r.Folder + ")");
             sb.AppendLine("status=" + c.StatusLine);
             sb.AppendLine("activeWindow=" + ActiveWindowCaption());
+            sb.AppendLine("explorerWindow=" + ExplorerWindowState());
+            sb.AppendLine("hiddenEvents=" + ExplorerPackage.ReshowCount);
             return sb.ToString();
         }
     }
