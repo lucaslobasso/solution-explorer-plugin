@@ -37,6 +37,14 @@ namespace Explorer.Core.ViewModels
 
         public ExplorerNode? Selected => _selectedIndex >= 0 && _selectedIndex < _items.Count ? _items[_selectedIndex] : null;
 
+        /// <summary>True for the column that currently receives keyboard input (drawn with the strong highlight).</summary>
+        public bool IsActive
+        {
+            get => _isActive;
+            internal set { if (_isActive != value) { _isActive = value; Raise(nameof(IsActive)); } }
+        }
+        private bool _isActive;
+
         private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
@@ -65,7 +73,20 @@ namespace Explorer.Core.ViewModels
         public int ActiveColumn
         {
             get => _activeColumn;
-            private set { if (_activeColumn != value) { _activeColumn = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActiveColumn))); } }
+            private set
+            {
+                if (_activeColumn != value)
+                {
+                    _activeColumn = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActiveColumn)));
+                }
+                UpdateActiveFlags();
+            }
+        }
+
+        private void UpdateActiveFlags()
+        {
+            for (var i = 0; i < Columns.Count; i++) Columns[i].IsActive = i == _activeColumn;
         }
 
         public ExplorerNode? CurrentNode => Columns[ActiveColumn].Selected;
