@@ -12,8 +12,8 @@ Each spike answers a question PLAN.md marks as unverified. Try it in the experim
 
 - **Question:** does `VSFPROPID_IsPinned = true` pin the tab (move it left, survive "Close All But Pinned"), or is it something else?
 - **Try:** click "Pin this tab", note the HRESULT in the log. Open a few files; check where the explorer tab sits. Click "Show frame info".
-- **Result:** TODO
-- **Decision:** TODO (fallback: run the `Window.PinTab` command while our frame is active)
+- **Result (owner, 2026-11-12):** the button pinned the tab.
+- **Decision:** use `SetProperty(VSFPROPID_IsPinned, true)`; no `Window.PinTab` fallback needed. Position among other pinned tabs is still not under our control.
 
 ## Spike 2: Close All Tabs (PLAN.md 2.2)
 
@@ -26,8 +26,8 @@ Each spike answers a question PLAN.md marks as unverified. Try it in the experim
 
 - **Question:** does Ctrl+L reach our WPF window, or does Visual Studio's global binding eat it first?
 - **Try:** click in the panel, press Ctrl+L; look for `Key: Control+L` in the log. Then go to a code editor and confirm Ctrl+L still cuts the line there.
-- **Result:** TODO
-- **Decision:** TODO (if it does not arrive: `ProvideKeyBindingTable` scope for our frame)
+- **Result (owner, 2026-11-12):** with focus in our panel, Ctrl+L showed in the log (it reaches our WPF window). In a code editor Ctrl+L still did its normal job (cut line).
+- **Decision:** handle Ctrl+L in the window's `PreviewKeyDown`; no `ProvideKeyBindingTable` needed. Ctrl+Alt+L still opens the built-in Solution Explorer until M1 binds the toggle command.
 
 ## Spike 4: right-click menu on our items (PLAN.md 2.1)
 
