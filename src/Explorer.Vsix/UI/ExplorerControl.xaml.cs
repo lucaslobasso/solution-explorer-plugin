@@ -803,7 +803,8 @@ namespace Explorer.Vsix.UI
         internal void SimulateMenu()
         {
             MenuScreenPoint = PointToScreen(new Point(150, 90));
-            CommandRequested?.Invoke(ExplorerCommand.ShowMenu);
+            // The menu runs its own message loop; post it so the test script keeps running while it is open.
+            Dispatcher.BeginInvoke(new Action(() => CommandRequested?.Invoke(ExplorerCommand.ShowMenu)));
         }
 
         private void OnRowDoubleClick(object sender, MouseButtonEventArgs e)

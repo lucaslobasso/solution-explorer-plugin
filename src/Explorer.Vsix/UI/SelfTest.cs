@@ -76,6 +76,11 @@ namespace Explorer.Vsix.UI
                             LinkedRenameDialog.TestChoice = ps => arg == "all" ? LinkedRenameChoice.RenameSelected : arg == "only" ? LinkedRenameChoice.RenameOnlyThis : LinkedRenameChoice.Cancel;
                             break;
                         case "menu": await ShowMenuTest(c, dir, arg); break;
+                        case "startup":
+                            // A shell command that acts on "the selected project": proves the menu's commands see our row.
+                            try { RunVsCommand("Project.SetasStartUpProject"); } catch (Exception ex) { log.AppendLine("  command failed: " + ex.Message); }
+                            await Task.Delay(800);
+                            break;
                         case "done": break;
                         default: log.AppendLine("  unknown command"); break;
                     }
@@ -102,7 +107,7 @@ namespace Explorer.Vsix.UI
         /// </summary>
         private static async Task ShowMenuTest(ExplorerControl c, string dir, string name)
         {
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
             timer.Tick += (s, e) =>
             {
                 timer.Stop();
@@ -213,6 +218,12 @@ namespace Explorer.Vsix.UI
             sb.AppendLine("explorerWindow=" + ExplorerWindowState());
             sb.AppendLine("hiddenEvents=" + ExplorerPackage.ReshowCount);
             sb.AppendLine("shellSelection=" + SelectedItemInShell());
+            try
+            {
+                var startup = Dte()?.Solution?.SolutionBuild?.StartupProjects as Array;
+                sb.AppendLine("startupProject=" + (startup == null || startup.Length == 0 ? "(none)" : string.Join(",", startup.Cast<object>())));
+            }
+            catch (Exception ex) { sb.AppendLine("startupProject=(error " + ex.Message + ")"); }
             var menu = Shell.OperationsController.LastMenuResult;
             if (menu != null) sb.AppendLine("lastMenu: shown=" + menu.Shown + " kind=" + menu.Kind + " problem=" + menu.Problem + " blockedMs=" + _menuElapsedMs);
             var trace = Shell.RoslynRenamer.LastTrace;

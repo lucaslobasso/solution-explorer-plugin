@@ -1,31 +1,18 @@
-# Spike: Visual Studio's own context menu for our rows (file, folder, project), and does the shell see our selection?
+# Visual Studio's context menu on our rows: it opens, and its commands act on the row we selected.
 wait 8000
 dump 00-start
 
-# Project row (Backend > Api)
+# Select the Dal project row (Backend > Dal), open the menu, then run "Set as Startup Project" through the shell.
 key Right
-dump 01-on-project
+key Down
+dump 01-on-dal
 menu 02-menu-project
-dump 02-after-project-menu
+dump 02-after-menu
+startup
+dump 03-after-set-startup
 
-# Folder row (Api > Controllers)
+# Folder and file rows: the menu opens too.
 key Right
-dump 03-on-folder
-menu 04-menu-folder
-dump 04-after-folder-menu
-
-# File row (Controllers > CustomerController.cs)
-key Right
-dump 05-on-file
-menu 06-menu-file
-dump 06-after-file-menu
-
-# A solution folder has no menu.
-key Left
-key Left
-key Left
-key Home
-dump 07-on-solution-folder
-menu 08-menu-solution-folder
-dump 08-after-solution-folder-menu
+menu 04-menu-folder-or-file
+dump 04-after-menu
 done

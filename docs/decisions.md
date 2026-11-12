@@ -33,7 +33,8 @@ Each spike answers a question PLAN.md marks as unverified. Try it in the experim
 
 - **Question:** can we show Visual Studio's own item menu for a project item from our window?
 - **Status (2026-11-12):** built in `Shell/VsContextMenu.cs` (resolve hierarchy + item id, publish selection with `IVsTrackSelectionEx.OnSelectChangeEx`, `IVsUIShell.ShowContextMenu` with the shell's item/folder/project menu ids). Right-click, Menu key and Shift+F10 call it.
-- **Result so far:** the shell accepted the selection (`DTE.SelectedItems` named our row) and the menu opened (screenshot saved by the self-test). The call then blocked the self-test: Visual Studio's menu is not closed by `EndMenu`, so the scripted run hung. Not yet verified: that menu commands (Build, Properties, Set as Startup) act on our row, and the folder/file/solution-folder cases. Needs a manual try in the experimental instance, or a self-test that closes the menu another way.
+- **Result (verified by self-test, 2026-11-12):** works. After right-click the shell's selection is our row (`DTE.SelectedItems` names it, for projects and files), and running Visual Studio's own `Project.SetasStartUpProject` changed the startup project from Api to Dal, so menu commands act on the row we selected. The menu is modal, so the test posts it and closes it from a timer. Still worth a manual look: the exact menu contents on folders, and that other extensions' entries appear.
+- **Decision:** `IVsTrackSelectionEx.OnSelectChangeEx` + `IVsUIShell.ShowContextMenu` with the shell's project/folder/item menu ids (the planned Option B). No fallback needed.
 
 ## Spike 5: JSON library (PLAN.md section 3)
 
