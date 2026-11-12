@@ -14,22 +14,26 @@ namespace Explorer.Core.ViewModels
     /// </summary>
     public sealed class ColumnsViewModel : IExplorerView
     {
-        private readonly IReadOnlyList<ExplorerNode> _roots;
+        private IReadOnlyList<ExplorerNode> _roots;
         private readonly IReadOnlyList<ExplorerNode> _projects;
         private int _activeColumn;
 
         private readonly Func<string, bool, string?>? _badge;
+        private readonly Func<IReadOnlyList<ExplorerNode>>? _rootsProvider;
 
+        /// <param name="rootsProvider">When set, the first column is re-read from it on every refresh (the Pinned view uses this).</param>
         public ColumnsViewModel(IReadOnlyList<ExplorerNode> roots, IReadOnlyList<ExplorerNode>? projects = null,
-            string id = "solution", string title = "Solution", Func<string, bool, string?>? badge = null)
+            string id = "solution", string title = "Solution", Func<string, bool, string?>? badge = null,
+            Func<IReadOnlyList<ExplorerNode>>? rootsProvider = null)
         {
-            _roots = roots;
+            _rootsProvider = rootsProvider;
+            _roots = rootsProvider != null ? rootsProvider() : roots;
             _projects = projects ?? new List<ExplorerNode>();
             _badge = badge;
             Id = id; Title = title;
             ApplySolutionBadges();
             Columns = new ObservableCollection<ColumnViewModel> { new ColumnViewModel(null, roots) };
-            if (roots.Count > 0) Select(0, 0);
+            if (_roots.Count > 0) Select(0, 0);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -172,6 +176,7 @@ namespace Explorer.Core.ViewModels
 
         public void Refresh()
         {
+            if (_rootsProvider != null) _roots = _rootsProvider();
             ApplySolutionBadges();
             var selectedNames = Columns.Select(c => c.Selected?.Name).ToList();
             var filters = Columns.Select(c => c.FilterText).ToList();

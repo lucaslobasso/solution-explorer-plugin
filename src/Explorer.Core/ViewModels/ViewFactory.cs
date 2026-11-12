@@ -12,7 +12,8 @@ namespace Explorer.Core.ViewModels
     public static class ViewFactory
     {
         public static IExplorerView Create(ViewConfig view, SolutionModel solution, NameRuleSet rules, IEnumerable<string> defaultNoise,
-            Func<GitService?>? git = null, Func<string, bool, string?>? badge = null)
+            Func<GitService?>? git = null, Func<string, bool, string?>? badge = null,
+            Func<IReadOnlyList<ExplorerNode>>? pinnedRoots = null)
         {
             var columns = view.Columns ?? new List<ColumnConfig>();
             var hasDrill = columns.Any(c => string.Equals(c.Type, "drill", StringComparison.OrdinalIgnoreCase));
@@ -23,6 +24,9 @@ namespace Explorer.Core.ViewModels
                 var mode = string.Equals(view.Mode, "branch", StringComparison.OrdinalIgnoreCase) ? ChangesMode.Branch : ChangesMode.Uncommitted;
                 return new ChangesViewModel(view.Id, title, mode, git ?? (() => null));
             }
+
+            if (string.Equals(view.Type, "pinned", StringComparison.OrdinalIgnoreCase))
+                return new ColumnsViewModel(new List<ExplorerNode>(), solution.Projects, view.Id, title, badge, pinnedRoots ?? (() => new List<ExplorerNode>()));
 
             if (columns.Count > 0 && !hasDrill)
                 return new SideBySideViewModel(view, solution, rules, defaultNoise, badge);

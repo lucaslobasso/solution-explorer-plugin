@@ -49,9 +49,9 @@ namespace Explorer.Core
         private int _rebuildRunning;
         private int _rebuildQueued;
 
-        private ExplorerSession(string solutionPath, string? userConfigPath, IReadOnlyList<string> gitHints, Built b)
+        private ExplorerSession(string solutionPath, string? userConfigPath, IReadOnlyList<string> gitHints, Built b, StateStore state)
         {
-            _solutionPath = solutionPath; _userConfigPath = userConfigPath; _gitHints = gitHints;
+            _solutionPath = solutionPath; _userConfigPath = userConfigPath; _gitHints = gitHints; State = state;
             Solution = b.Solution; Configuration = b.Config; Views = b.Views; Rules = b.Rules; _builder = b.Builder; _git = b.Git;
 
             // What each C# file declares is cached next to the solution's other per-user data (.vs), so a restart reuses it.
@@ -69,6 +69,8 @@ namespace Explorer.Core
         public bool IndexReady { get; private set; }
         /// <summary>Null when git is not installed.</summary>
         public GitService? Git => _git;
+        /// <summary>The remembered view and position, and the pinned items.</summary>
+        public StateStore State { get; }
 
         /// <summary>Raised on a background thread when a new index snapshot is ready.</summary>
         public event Action? IndexUpdated;
@@ -83,15 +85,17 @@ namespace Explorer.Core
         public static ExplorerSession Open(string solutionPath, string? userConfigPath = null, IEnumerable<string>? gitHintDirectories = null)
         {
             var hints = (gitHintDirectories ?? new string[0]).ToList();
-            var built = Build(solutionPath, userConfigPath, hints);
-            var session = new ExplorerSession(solutionPath, userConfigPath, hints, built);
+            var state = new StateStore(Path.Combine(Path.GetDirectoryName(solutionPath) ?? "", ".vs",
+                Path.GetFileNameWithoutExtension(solutionPath), "slnexplorer", "state.json"));
+            var built = Build(solutionPath, userConfigPath, hints, state);
+            var session = new ExplorerSession(solutionPath, userConfigPath, hints, built, state);
             session.StartWatchers();
             session.StartGit();
             Task.Run(() => session.Rebuild(), session._cts.Token);
             return session;
         }
 
-        private static Built Build(string solutionPath, string? userConfigPath, IReadOnlyList<string> gitHints)
+        private static Built Build(string solutionPath, string? userConfigPath, IReadOnlyList<string> gitHints, StateStore state)
         {
             var dir = Path.GetDirectoryName(solutionPath);
             var config = ConfigLoader.Load(dir, userConfigPath);
@@ -101,7 +105,24 @@ namespace Explorer.Core
             var holder = new GitHolder();
             Func<string, bool, string?> badge = (p, isDir) => holder.Git?.BadgeFor(p, isDir);
 
-            var solution = SolutionReader.Load(solutionPath, new DirectoryLister(noise, badge));
+            var lister = new DirectoryLister(noise, badge);
+            var solution = SolutionReader.Load(solutionPath, lister);
+
+            // The Pinned view lists what the user pinned (folders can be drilled into). Missing items are skipped.
+            Func<IReadOnlyList<ExplorerNode>> pinned = () =>
+            {
+                var nodes = new List<ExplorerNode>();
+                foreach (var p in state.Pinned)
+                {
+                    var name = Path.GetFileName(p.TrimEnd('\\'));
+                    ExplorerNode? node = Directory.Exists(p) ? ExplorerNode.Folder(name, p, lister.List)
+                        : File.Exists(p) ? ExplorerNode.File(name, p) : null;
+                    if (node == null) continue;
+                    node.Badge = badge(p, node.Kind == NodeKind.Folder);
+                    nodes.Add(node);
+                }
+                return nodes;
+            };
             var gitPath = GitRunner.Locate(gitHints);
             if (gitPath != null)
                 holder.Git = new GitService(new GitRunner(gitPath), solution.ContentRoots(), noise,
@@ -109,7 +130,7 @@ namespace Explorer.Core
 
             var rules = new NameRuleSet(config.Config.NameRules);
             var views = (config.Config.Views ?? new List<ViewConfig>())
-                .Select(v => ViewFactory.Create(v, solution, rules, noise, () => holder.Git, badge)).ToList();
+                .Select(v => ViewFactory.Create(v, solution, rules, noise, () => holder.Git, badge, pinned)).ToList();
             if (views.Count == 0) views.Add(new ColumnsViewModel(solution.Roots, solution.Projects));
             return new Built { Solution = solution, Config = config, Views = views, Rules = rules, Builder = new IndexBuilder(noise), Git = holder.Git };
         }
@@ -182,7 +203,7 @@ namespace Explorer.Core
             if (_cts.IsCancellationRequested) return;
             try
             {
-                var b = Build(_solutionPath, _userConfigPath, _gitHints);
+                var b = Build(_solutionPath, _userConfigPath, _gitHints, State);
                 GitService? old;
                 lock (_gate)
                 {
@@ -236,6 +257,7 @@ namespace Explorer.Core
             _cts.Cancel();
             _watcher?.Dispose();
             _git?.Dispose();
+            State.Dispose();
             foreach (var w in _configWatchers) w.Dispose();
             _configTimer?.Dispose();
             _cts.Dispose();

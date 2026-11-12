@@ -37,7 +37,8 @@ namespace Explorer.Core.Config
       ]
     },
     { ""id"": ""changes"", ""title"": ""Changes"", ""type"": ""changes"", ""mode"": ""uncommitted"" },
-    { ""id"": ""branch"",  ""title"": ""Branch"",  ""type"": ""changes"", ""mode"": ""branch"" }
+    { ""id"": ""branch"",  ""title"": ""Branch"",  ""type"": ""changes"", ""mode"": ""branch"" },
+    { ""id"": ""pinned"",  ""title"": ""Pinned"",  ""type"": ""pinned"" }
   ]
 }";
     }

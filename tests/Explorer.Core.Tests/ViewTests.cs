@@ -48,12 +48,13 @@ namespace Explorer.Core.Tests
         {
             using var t = WebSolution("highlight");
             using var s = Open(t);
-            Assert.Equal(new[] { "solution", "changes", "branch", "web", "docs" }, s.Views.Select(v => v.Id).ToArray());
+            Assert.Equal(new[] { "solution", "changes", "branch", "pinned", "web", "docs" }, s.Views.Select(v => v.Id).ToArray());
             Assert.IsType<ColumnsViewModel>(s.Views[0]);
             Assert.IsType<ChangesViewModel>(s.Views[1]);
             Assert.IsType<ChangesViewModel>(s.Views[2]);
-            Assert.IsType<SideBySideViewModel>(s.Views[3]);
-            Assert.IsType<ColumnsViewModel>(s.Views[4]);
+            Assert.IsType<ColumnsViewModel>(s.Views[3]);
+            Assert.IsType<SideBySideViewModel>(s.Views[4]);
+            Assert.IsType<ColumnsViewModel>(s.Views[5]);
         }
 
         [Fact]
