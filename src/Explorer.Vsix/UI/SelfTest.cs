@@ -66,6 +66,11 @@ namespace Explorer.Vsix.UI
                         case "closeall": RunVsCommand("Window.CloseAllDocuments"); await Task.Delay(1800); break;
                         case "shot": await Task.Delay(300); Shot(c, Path.Combine(dir, arg + ".png")); break;
                         case "dump": File.WriteAllText(Path.Combine(dir, arg + ".txt"), Dump(c)); break;
+                        case "cmd": c.SimulateCommand((ExplorerCommand)Enum.Parse(typeof(ExplorerCommand), arg)); await Task.Delay(500); break;
+                        case "prompt": c.PromptText = arg; await Task.Delay(200); break;
+                        case "enter": c.AcceptPrompt(); await Task.Delay(1500); break;
+                        case "confirm": ConfirmDialog.TestAnswer = arg == "yes"; break;
+                        case "extend": c.ActiveView?.ExtendMark(int.Parse(arg)); await Task.Delay(150); break;
                         case "done": break;
                         default: log.AppendLine("  unknown command"); break;
                     }
@@ -135,6 +140,10 @@ namespace Explorer.Vsix.UI
                 sb.AppendLine($"col{i} '{col.Title}' owner={(col.Owner?.Name ?? "-")} items={col.Items.Count} selected={(col.Selected?.Name ?? "-")} active={col.IsActive}" +
                               (linked.Count > 0 ? " linked=[" + string.Join(",", linked) + "]" : ""));
             }
+            var marked = view.Columns.SelectMany(col => col.Marked).Select(n => n.Name).ToList();
+            if (marked.Count > 0) sb.AppendLine("marked=[" + string.Join(",", marked) + "]");
+            if (c.IsPrompting) sb.AppendLine("prompt='" + c.PromptTitleText + "' text='" + c.PromptText + "' selected='" + c.PromptSelection + "' error='" + c.PromptErrorText + "'");
+            if (ConfirmDialog.LastHeading != null) sb.AppendLine("lastConfirm='" + ConfirmDialog.LastHeading + "' lines=[" + string.Join(" | ", ConfirmDialog.LastLines ?? new string[0]) + "]");
             sb.AppendLine("search='" + c.SearchText + "' results=" + c.Results.Count + " inSearch=" + c.InSearch);
             foreach (var r in c.Results.Take(5)) sb.AppendLine("  result " + r.Name + "  (" + r.Folder + ")");
             sb.AppendLine("status=" + c.StatusLine);

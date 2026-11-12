@@ -52,6 +52,8 @@
 
         <DataTemplate x:Key="NodeTemplate">
             <DockPanel LastChildFill="True">
+                <TextBlock x:Name="MarkCheck" DockPanel.Dock="Left" Text="&#x2713;" Width="14" Visibility="Collapsed" FontWeight="Bold"
+                           Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ControlLinkTextBrushKey}}" />
                 <imaging:CrispImage DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,6,0"
                                     Moniker="{Binding Converter={StaticResource NodeIcon}}" />
                 <TextBlock DockPanel.Dock="Right" Text="&#x203A;" Margin="8,0,0,0" Opacity="0.6"
@@ -64,6 +66,10 @@
                 <DataTrigger Binding="{Binding IsLinked}" Value="True">
                     <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold" />
                     <Setter TargetName="LinkDot" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMarked}" Value="True">
+                    <Setter TargetName="MarkCheck" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -104,6 +110,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -125,8 +132,24 @@
             <TextBlock x:Name="StatusText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.65" />
         </Grid>
 
+        <!-- Name prompt for new file / new folder / rename. Enter accepts, Esc cancels. -->
+        <Border x:Name="PromptBar" Grid.Row="1" Visibility="Collapsed" Margin="8,0,8,6" Padding="8,6" BorderThickness="1"
+                BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ComboBoxBorderBrushKey}}"
+                Background="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBackgroundBrushKey}}">
+            <DockPanel LastChildFill="True">
+                <TextBlock x:Name="PromptTitle" DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock x:Name="PromptError" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#E0605E" />
+                <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.55" Text="Enter to accept, Esc to cancel" />
+                <TextBox x:Name="PromptBox" Padding="4,3" AllowDrop="False"
+                         Background="{DynamicResource {x:Static vsui:EnvironmentColors.ComboBoxBackgroundBrushKey}}"
+                         Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ComboBoxTextBrushKey}}"
+                         BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ComboBoxBorderBrushKey}}"
+                         TextChanged="OnPromptTextChanged" PreviewKeyDown="OnPromptKeyDown" />
+            </DockPanel>
+        </Border>
+
         <!-- View strip + content. The strip's side is a setting, so its dock is set from code. -->
-        <DockPanel x:Name="MainDock" Grid.Row="1" LastChildFill="True">
+        <DockPanel x:Name="MainDock" Grid.Row="2" LastChildFill="True">
             <Border x:Name="StripBorder" DockPanel.Dock="Top" Visibility="Collapsed"
                     BorderThickness="0,0,0,1" BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}">
                 <ItemsControl x:Name="StripHost" Focusable="False" ItemTemplate="{StaticResource ViewTabTemplate}">
@@ -192,12 +215,12 @@
         </DockPanel>
 
         <!-- Problems in the JSON config. The last good config stays active. -->
-        <Border x:Name="ConfigErrorBar" Grid.Row="2" Visibility="Collapsed" Padding="10,6" Background="#40D13438">
+        <Border x:Name="ConfigErrorBar" Grid.Row="3" Visibility="Collapsed" Padding="10,6" Background="#40D13438">
             <TextBlock x:Name="ConfigErrorText" TextWrapping="Wrap" />
         </Border>
 
         <!-- One-time offer to take over Ctrl+Alt+L. Never applied without a click. -->
-        <Border x:Name="KeyHintBar" Grid.Row="3" Visibility="Collapsed" Padding="10,6"
+        <Border x:Name="KeyHintBar" Grid.Row="4" Visibility="Collapsed" Padding="10,6"
                 Background="{DynamicResource {x:Static vsui:EnvironmentColors.ToolTipBrushKey}}">
             <DockPanel LastChildFill="True">
                 <Button x:Name="KeyHintNo" DockPanel.Dock="Right" Content="Not now" Margin="8,0,0,0" Padding="10,2" Click="OnKeyHintNo" />

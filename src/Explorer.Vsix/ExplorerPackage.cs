@@ -75,6 +75,10 @@ namespace Explorer.Vsix
             control.KeyHintDismissed += OnKeyHintDismissed;
             control.KeyHintVisible = !KeyAssigner.WasOffered;
 
+            var operations = new OperationsController(control, () => _host?.Current, new DteProjectSync(() => _host?.Current),
+                new RecycleBin(), SetStatus, OpenFile);
+            control.CommandRequested += operations.Execute;
+
             if (_host != null)
             {
                 _host.SessionChanged += s => control.Bind(s);

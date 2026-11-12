@@ -35,8 +35,13 @@ New-Item -ItemType Directory $OutDir | Out-Null
 $scriptCopy = Join-Path $OutDir 'script.txt'
 Copy-Item (Resolve-Path (Join-Path $root $Script)).Path $scriptCopy
 
+# Work on a fresh copy of the solution so tests that create, rename and delete files never touch the repo.
+$srcSln = (Resolve-Path (Join-Path $root $Solution)).Path
+$copyDir = Join-Path $OutDir 'solution'
+Copy-Item (Split-Path -Parent $srcSln) $copyDir -Recurse
+$sln = Join-Path $copyDir (Split-Path -Leaf $srcSln)
+
 $env:SLNEXP_SELFTEST = $scriptCopy
-$sln = (Resolve-Path (Join-Path $root $Solution)).Path
 $log = Join-Path $OutDir 'activity.xml'
 $proc = Start-Process $devenv -ArgumentList '/rootsuffix', 'Dev', '/log', "`"$log`"", "`"$sln`"", '/command', 'View.SolutionExplorerPlus' -PassThru
 Remove-Item Env:\SLNEXP_SELFTEST

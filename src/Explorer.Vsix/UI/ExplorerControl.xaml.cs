@@ -15,6 +15,9 @@ using Explorer.Core.ViewModels;
 
 namespace Explorer.Vsix.UI
 {
+    /// <summary>Things the user can ask for that need Visual Studio services; the shell carries them out.</summary>
+    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste }
+
     public sealed class SearchResultItem
     {
         public string Name { get; set; } = "";
@@ -74,6 +77,7 @@ namespace Explorer.Vsix.UI
 
         /// <summary>Raised when the user opens a file (Enter or double click).</summary>
         public event Action<string>? OpenFileRequested;
+        public event Action<ExplorerCommand>? CommandRequested;
         public event Action? KeyHintAccepted;
         public event Action? KeyHintDismissed;
 
@@ -223,6 +227,61 @@ namespace Explorer.Vsix.UI
             StripBorder.BorderThickness = dock == Dock.Top ? new Thickness(0, 0, 0, 1)
                 : dock == Dock.Bottom ? new Thickness(0, 1, 0, 0)
                 : dock == Dock.Left ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
+        }
+
+        // ---- name prompt (new file, new folder, rename) ----------------------------------------
+
+        private Func<string, string?>? _promptValidate;
+        private Action<string>? _promptAccept;
+
+        public bool IsPrompting => PromptBar.Visibility == Visibility.Visible;
+
+        /// <summary>Ask for a name in the bar under the search box. <paramref name="validate"/> returns an error message or null.</summary>
+        public void ShowPrompt(string title, string initial, int selectStart, int selectLength, Func<string, string?> validate, Action<string> accept)
+        {
+            _promptValidate = validate;
+            _promptAccept = accept;
+            PromptTitle.Text = title;
+            PromptError.Text = "";
+            PromptBar.Visibility = Visibility.Visible;
+            PromptBox.Text = initial;
+            PromptBox.Focus();
+            PromptBox.Select(Math.Max(0, selectStart), Math.Max(0, Math.Min(selectLength, initial.Length - selectStart)));
+        }
+
+        public void ClosePrompt()
+        {
+            PromptBar.Visibility = Visibility.Collapsed;
+            _promptValidate = null;
+            _promptAccept = null;
+            FocusColumns();
+        }
+
+        private void OnPromptTextChanged(object sender, TextChangedEventArgs e)
+        {
+            PromptError.Text = PromptBox.Text.Length == 0 || _promptValidate == null ? "" : (_promptValidate(PromptBox.Text) ?? "");
+        }
+
+        private void OnPromptKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) { AcceptPrompt(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { ClosePrompt(); e.Handled = true; }
+        }
+
+        internal string PromptText { get => PromptBox.Text; set => PromptBox.Text = value; }
+        internal string PromptSelection => PromptBox.SelectedText;
+        internal string PromptTitleText => IsPrompting ? PromptTitle.Text : "";
+        internal string PromptErrorText => PromptError.Text;
+
+        internal void AcceptPrompt()
+        {
+            if (_promptValidate == null || _promptAccept == null) return;
+            var text = PromptBox.Text;
+            var error = _promptValidate(text);
+            if (error != null) { PromptError.Text = error; return; }
+            var accept = _promptAccept;
+            ClosePrompt();
+            accept(text);
         }
 
         // ---- focus -----------------------------------------------------------------------------
@@ -436,14 +495,39 @@ namespace Explorer.Vsix.UI
                 return;
             }
 
+            if (ReferenceEquals(e.OriginalSource, PromptBox)) return; // the prompt handles its own keys
             if (ReferenceEquals(e.OriginalSource, SearchBox))
             {
                 e.Handled = HandleSearchKey(key);
                 return;
             }
+
+            // Ctrl commands: only while the explorer is focused, so the editor's own Ctrl+N/C/X/V are untouched.
+            if (mods == ModifierKeys.Control || mods == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                var shift = (mods & ModifierKeys.Shift) != 0;
+                ExplorerCommand? cmd = null;
+                if (key == Key.N) cmd = shift ? ExplorerCommand.NewFolder : ExplorerCommand.NewFile;
+                else if (!shift && key == Key.C) cmd = ExplorerCommand.Copy;
+                else if (!shift && key == Key.X) cmd = ExplorerCommand.Cut;
+                else if (!shift && key == Key.V) cmd = ExplorerCommand.Paste;
+                if (cmd != null) { CommandRequested?.Invoke(cmd.Value); e.Handled = true; return; }
+                if (!shift && key == Key.A && _view != null) { _view.MarkAll(); e.Handled = true; return; }
+                return;
+            }
+
+            if (mods == ModifierKeys.Shift && (key == Key.Up || key == Key.Down) && _view != null)
+            {
+                _view.ExtendMark(key == Key.Down ? 1 : -1);
+                e.Handled = true;
+                return;
+            }
             if (mods != ModifierKeys.None && mods != ModifierKeys.Shift) return;
             e.Handled = HandleColumnKey(key);
         }
+
+        /// <summary>Runs an operation as if its key was pressed (used by the self-test).</summary>
+        internal void SimulateCommand(ExplorerCommand command) => CommandRequested?.Invoke(command);
 
         private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
         {
@@ -523,7 +607,11 @@ namespace Explorer.Vsix.UI
                     return true;
                 case Key.Escape:
                     if (view.FilterText.Length > 0 || _vimFiltering) { view.SetFilter(""); ClearVimState(); return true; }
+                    if (view.Columns.Any(c => c.Marked.Count > 0)) { view.ClearMarks(); return true; }
                     return false;
+                case Key.Insert: view.ToggleMarkAndAdvance(); return true;
+                case Key.F2: CommandRequested?.Invoke(ExplorerCommand.Rename); return true;
+                case Key.Delete: CommandRequested?.Invoke(ExplorerCommand.Delete); return true;
                 case Key.Enter: view.Activate(); return true;
                 case Key.F5: view.Refresh(); return true;
                 default: return false;
