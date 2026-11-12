@@ -44,6 +44,16 @@ namespace Explorer.Core.Indexing
             return string.Join("\\", parts).Replace("\\\\", "\\");
         }
 
+        /// <summary>Folder name of the indexed root (usually the project folder) a file lives under.</summary>
+        public string RootNameOf(int file)
+        {
+            var d = _fileDir[file];
+            while (_dirParent[d] >= 0) d = _dirParent[d];
+            var root = _dirNames[d].TrimEnd('\\', '/');
+            var slash = root.LastIndexOfAny(new[] { '\\', '/' });
+            return slash < 0 ? root : root.Substring(slash + 1);
+        }
+
         /// <summary>Full path of a file.</summary>
         public string FilePath(int file) => Combine(DirectoryPath(_fileDir[file]), _fileNames[file]);
 

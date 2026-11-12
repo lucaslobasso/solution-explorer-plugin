@@ -1,0 +1,21 @@
+# Open a file from the explorer, then toggle away and back with the same command.
+wait 800
+dump 00-start
+# Backend > Api > Controllers > CustomerController.cs
+key Right
+key Right
+key Right
+key Right
+dump 01-on-file
+key Enter
+wait 2500
+dump 02-after-open
+shot 02-after-open
+# Toggle: from the editor tab to the explorer...
+toggle
+dump 03-toggled-to-explorer
+# ...and back to the file again.
+toggle
+wait 800
+dump 04-toggled-back
+done

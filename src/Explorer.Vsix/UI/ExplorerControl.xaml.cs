@@ -79,6 +79,9 @@ namespace Explorer.Vsix.UI
             ShowResults(false);
             UpdateStatus();
             Dispatcher.BeginInvoke(new Action(EnsureActiveColumnVisible), DispatcherPriority.Loaded);
+#if DEBUG
+            if (session != null && session.IndexReady) SelfTest.MaybeStart(this);
+#endif
         }
 
         private void Detach()
@@ -99,12 +102,40 @@ namespace Explorer.Vsix.UI
 
         // ---- focus -----------------------------------------------------------------------------
 
-        public void FocusColumns() => Keyboard.Focus(this);
+        private bool _inSearch;
+
+        public void FocusColumns()
+        {
+            _inSearch = false;
+            Keyboard.Focus(this);
+        }
 
         public void FocusSearch()
         {
+            _inSearch = true;
             SearchBox.Focus();
             SearchBox.SelectAll();
+        }
+
+        // ---- test hooks (also used by the Debug-only SelfTest) ---------------------------------
+
+        internal bool InSearch => _inSearch;
+        internal string SearchText => SearchBox.Text;
+        internal string StatusLine => StatusText.Text;
+        internal System.Collections.Generic.IReadOnlyList<SearchResultItem> Results => _results;
+
+        /// <summary>Runs a key through the same handlers real input uses.</summary>
+        internal void SimulateKey(Key key)
+        {
+            if (_inSearch) HandleSearchKey(key); else HandleColumnKey(key);
+        }
+
+        internal void SimulateCtrlL() => FocusSearch();
+
+        internal void SimulateSearch(string text)
+        {
+            FocusSearch();
+            SearchBox.Text = text;
         }
 
         // ---- session events (arrive on background threads) -------------------------------------
@@ -113,6 +144,9 @@ namespace Explorer.Vsix.UI
         {
             UpdateStatus();
             if (SearchBox.Text.Length > 0) RunSearch();
+#if DEBUG
+            SelfTest.MaybeStart(this);
+#endif
         }));
 
         private void OnFilesChanged() => Dispatcher.BeginInvoke(new Action(() => _vm?.Refresh()));
@@ -189,10 +223,11 @@ namespace Explorer.Vsix.UI
                     {
                         var rel = index.RelativePath(h.File);
                         var slash = rel.LastIndexOf('/');
+                        var root = index.RootNameOf(h.File);
                         items.Add(new SearchResultItem
                         {
                             Name = index.FileName(h.File),
-                            Folder = slash < 0 ? "" : rel.Substring(0, slash),
+                            Folder = slash < 0 ? root : root + "/" + rel.Substring(0, slash),
                             Path = index.FilePath(h.File),
                         });
                     }
