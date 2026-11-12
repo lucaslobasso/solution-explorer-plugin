@@ -5,4 +5,8 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Explorer.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Visual Studio ships this assembly; the VSIX excludes the runtime copy so it is not bundled (spec section 9). -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
 </Project>
