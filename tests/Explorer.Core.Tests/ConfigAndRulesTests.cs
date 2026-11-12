@@ -117,7 +117,7 @@ namespace Explorer.Core.Tests
 }");
                 var r = ConfigLoader.Load(dir, Temp(".json"));
                 Assert.Empty(r.Errors);
-                Assert.Equal(new[] { "solution", "docs" }, r.Config.Views!.Select(v => v.Id).ToArray());
+                Assert.Equal(new[] { "solution", "changes", "branch", "docs" }, r.Config.Views!.Select(v => v.Id).ToArray());
             }
             finally { Directory.Delete(dir, true); }
         }

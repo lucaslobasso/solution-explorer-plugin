@@ -9,10 +9,13 @@ namespace Explorer.Core.Model
     public sealed class DirectoryLister
     {
         private readonly HashSet<string> _noise;
+        private readonly Func<string, bool, string?>? _badge;
 
-        public DirectoryLister(IEnumerable<string> noise)
+        /// <param name="badge">Optional: returns the git marker for (full path, is directory).</param>
+        public DirectoryLister(IEnumerable<string> noise, Func<string, bool, string?>? badge = null)
         {
             _noise = new HashSet<string>(noise, StringComparer.OrdinalIgnoreCase);
+            _badge = badge;
         }
 
         public IReadOnlyList<ExplorerNode> List(string directory)
@@ -24,12 +27,22 @@ namespace Explorer.Core.Model
                     .Select(p => (name: Path.GetFileName(p), path: p))
                     .Where(d => !_noise.Contains(d.name))
                     .OrderBy(d => d.name, StringComparer.OrdinalIgnoreCase);
-                foreach (var d in dirs) result.Add(ExplorerNode.Folder(d.name, d.path, List));
+                foreach (var d in dirs)
+                {
+                    var node = ExplorerNode.Folder(d.name, d.path, List);
+                    node.Badge = _badge?.Invoke(d.path, true);
+                    result.Add(node);
+                }
 
                 var files = Directory.EnumerateFiles(directory)
                     .Select(p => (name: Path.GetFileName(p), path: p))
                     .OrderBy(f => f.name, StringComparer.OrdinalIgnoreCase);
-                foreach (var f in files) result.Add(ExplorerNode.File(f.name, f.path));
+                foreach (var f in files)
+                {
+                    var node = ExplorerNode.File(f.name, f.path);
+                    node.Badge = _badge?.Invoke(f.path, false);
+                    result.Add(node);
+                }
             }
             catch (UnauthorizedAccessException) { }
             catch (DirectoryNotFoundException) { }

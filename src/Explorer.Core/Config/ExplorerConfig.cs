@@ -46,10 +46,14 @@ namespace Explorer.Core.Config
         public string? Title { get; set; }
         /// <summary>"columns" (default) or "tree".</summary>
         public string Layout { get; set; } = "columns";
+        /// <summary>"changes" makes this the git Changes view (see <see cref="Mode"/>). Anything else is a file view.</summary>
+        public string? Type { get; set; }
+        /// <summary>For a Changes view: "uncommitted" (default) or "branch" (everything since the base branch).</summary>
         public List<ColumnConfig>? Columns { get; set; }
         public LinkedConfig? Linked { get; set; }
         public BindConfig? Bind { get; set; }
         public List<string>? Noise { get; set; }
+        public string? Mode { get; set; }
         public bool Disabled { get; set; }
     }
 

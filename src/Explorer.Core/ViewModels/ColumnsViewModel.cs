@@ -18,12 +18,16 @@ namespace Explorer.Core.ViewModels
         private readonly IReadOnlyList<ExplorerNode> _projects;
         private int _activeColumn;
 
+        private readonly Func<string, bool, string?>? _badge;
+
         public ColumnsViewModel(IReadOnlyList<ExplorerNode> roots, IReadOnlyList<ExplorerNode>? projects = null,
-            string id = "solution", string title = "Solution")
+            string id = "solution", string title = "Solution", Func<string, bool, string?>? badge = null)
         {
             _roots = roots;
             _projects = projects ?? new List<ExplorerNode>();
+            _badge = badge;
             Id = id; Title = title;
+            ApplySolutionBadges();
             Columns = new ObservableCollection<ColumnViewModel> { new ColumnViewModel(null, roots) };
             if (roots.Count > 0) Select(0, 0);
         }
@@ -146,8 +150,29 @@ namespace Explorer.Core.ViewModels
         /// Re-read the listings from disk, keeping the current path of selections where it still exists.
         /// Called after files change on disk.
         /// </summary>
+        /// <summary>Projects get the git marker of their folder; a solution folder shows a dot when anything inside has one.</summary>
+        private void ApplySolutionBadges()
+        {
+            if (_badge == null) return;
+            foreach (var r in _roots) r.Badge = ComputeBadge(r);
+        }
+
+        private string? ComputeBadge(ExplorerNode node)
+        {
+            if (node.Kind == NodeKind.Project) return node.ContentDirectory == null ? null : _badge!(node.ContentDirectory, true);
+            if (node.Kind != NodeKind.SolutionFolder) return node.Badge;
+            var any = false;
+            foreach (var child in node.GetChildren())
+            {
+                child.Badge = ComputeBadge(child);
+                if (child.Badge != null) any = true;
+            }
+            return any ? "•" : null;
+        }
+
         public void Refresh()
         {
+            ApplySolutionBadges();
             var selectedNames = Columns.Select(c => c.Selected?.Name).ToList();
             var filters = Columns.Select(c => c.FilterText).ToList();
             var active = ActiveColumn;

@@ -55,6 +55,15 @@ namespace Explorer.Core.Model
 
         private bool _isMarked;
 
+        /// <summary>
+        /// Git marker shown at the end of the row: M, A, D, R, ? for a file; a dot for a folder that contains changes.
+        /// Null when clean (or when git is not involved).
+        /// </summary>
+        public string? Badge { get; set; }
+
+        /// <summary>Extra information for rows of special views (the Changes view keeps its repository and change here).</summary>
+        public object? Tag { get; set; }
+
         /// <summary>True when the row is part of a multi-selection (Insert / Shift+arrows).</summary>
         public bool IsMarked
         {

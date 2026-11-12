@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Explorer.Core.Config;
+using Explorer.Core.Git;
 using Explorer.Core.Indexing;
 using Explorer.Core.Model;
 using Explorer.Core.Rules;
@@ -15,28 +16,41 @@ namespace Explorer.Core
 {
     /// <summary>
     /// Everything for one open solution: its structure, the configured views, the file index (built in the
-    /// background) and the watchers that keep both current. Host-free.
+    /// background), git status and the watchers that keep them current. Host-free.
     /// </summary>
     public sealed class ExplorerSession : IDisposable
     {
+        private sealed class GitHolder { public volatile GitService? Git; }
+
+        private sealed class Built
+        {
+            public SolutionModel Solution = null!;
+            public ConfigLoadResult Config = null!;
+            public IReadOnlyList<IExplorerView> Views = null!;
+            public NameRuleSet Rules = null!;
+            public IndexBuilder Builder = null!;
+            public GitService? Git;
+        }
+
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private readonly SearchService _search = new SearchService();
         private readonly string _solutionPath;
         private readonly string? _userConfigPath;
+        private readonly IReadOnlyList<string> _gitHints;
         private readonly object _gate = new object();
         private IndexBuilder _builder;
         private IndexWatcher? _watcher;
+        private GitService? _git;
         private FileSystemWatcher[] _configWatchers = new FileSystemWatcher[0];
         private Timer? _configTimer;
         private volatile FileIndex _index = FileIndex.Empty;
         private int _rebuildRunning;
         private int _rebuildQueued;
 
-        private ExplorerSession(string solutionPath, string? userConfigPath, SolutionModel solution, ConfigLoadResult config,
-            IReadOnlyList<IExplorerView> views, NameRuleSet rules, IndexBuilder builder)
+        private ExplorerSession(string solutionPath, string? userConfigPath, IReadOnlyList<string> gitHints, Built b)
         {
-            _solutionPath = solutionPath; _userConfigPath = userConfigPath;
-            Solution = solution; Configuration = config; Views = views; Rules = rules; _builder = builder;
+            _solutionPath = solutionPath; _userConfigPath = userConfigPath; _gitHints = gitHints;
+            Solution = b.Solution; Configuration = b.Config; Views = b.Views; Rules = b.Rules; _builder = b.Builder; _git = b.Git;
         }
 
         public SolutionModel Solution { get; private set; }
@@ -47,6 +61,8 @@ namespace Explorer.Core
         public IReadOnlyList<IExplorerView> Views { get; private set; }
         public FileIndex Index => _index;
         public bool IndexReady { get; private set; }
+        /// <summary>Null when git is not installed.</summary>
+        public GitService? Git => _git;
 
         /// <summary>Raised on a background thread when a new index snapshot is ready.</summary>
         public event Action? IndexUpdated;
@@ -54,27 +70,64 @@ namespace Explorer.Core
         public event Action? FilesChanged;
         /// <summary>Raised on a background thread after the config files changed and views were rebuilt.</summary>
         public event Action? ConfigChanged;
+        /// <summary>Raised on a background thread when git status changed (markers and the Changes view need a refresh).</summary>
+        public event Action? GitChanged;
 
-        public static ExplorerSession Open(string solutionPath, string? userConfigPath = null)
+        /// <param name="gitHintDirectories">Extra folders to look for git.exe in (for example the git Visual Studio ships).</param>
+        public static ExplorerSession Open(string solutionPath, string? userConfigPath = null, IEnumerable<string>? gitHintDirectories = null)
         {
-            var (solution, config, views, rules, builder) = Build(solutionPath, userConfigPath);
-            var session = new ExplorerSession(solutionPath, userConfigPath, solution, config, views, rules, builder);
+            var hints = (gitHintDirectories ?? new string[0]).ToList();
+            var built = Build(solutionPath, userConfigPath, hints);
+            var session = new ExplorerSession(solutionPath, userConfigPath, hints, built);
             session.StartWatchers();
+            session.StartGit();
             Task.Run(() => session.Rebuild(), session._cts.Token);
             return session;
         }
 
-        private static (SolutionModel, ConfigLoadResult, IReadOnlyList<IExplorerView>, NameRuleSet, IndexBuilder) Build(string solutionPath, string? userConfigPath)
+        private static Built Build(string solutionPath, string? userConfigPath, IReadOnlyList<string> gitHints)
         {
             var dir = Path.GetDirectoryName(solutionPath);
             var config = ConfigLoader.Load(dir, userConfigPath);
             var noise = (config.Config.Noise ?? new List<string>(IndexBuilder.DefaultNoise)).ToArray();
-            var solution = SolutionReader.Load(solutionPath, new DirectoryLister(noise));
+
+            // Rows ask git for their marker while they are created, so the lister and the views get a late-bound lookup.
+            var holder = new GitHolder();
+            Func<string, bool, string?> badge = (p, isDir) => holder.Git?.BadgeFor(p, isDir);
+
+            var solution = SolutionReader.Load(solutionPath, new DirectoryLister(noise, badge));
+            var gitPath = GitRunner.Locate(gitHints);
+            if (gitPath != null)
+                holder.Git = new GitService(new GitRunner(gitPath), solution.ContentRoots(), noise,
+                    repoRoot => BaseOverride(config.Config, solution.Directory, repoRoot));
+
             var rules = new NameRuleSet(config.Config.NameRules);
             var views = (config.Config.Views ?? new List<ViewConfig>())
-                .Select(v => ViewFactory.Create(v, solution, rules, noise)).ToList();
+                .Select(v => ViewFactory.Create(v, solution, rules, noise, () => holder.Git, badge)).ToList();
             if (views.Count == 0) views.Add(new ColumnsViewModel(solution.Roots, solution.Projects));
-            return (solution, config, views, rules, new IndexBuilder(noise));
+            return new Built { Solution = solution, Config = config, Views = views, Rules = rules, Builder = new IndexBuilder(noise), Git = holder.Git };
+        }
+
+        /// <summary>repos: { "src/Erp": { "baseBranch": "develop" } } (path relative to the solution, absolute, or just the repo folder name).</summary>
+        private static string? BaseOverride(ExplorerConfig config, string solutionDir, string repoRoot)
+        {
+            if (config.Repos == null) return null;
+            foreach (var kv in config.Repos)
+            {
+                var full = Path.IsPathRooted(kv.Key) ? kv.Key : Path.GetFullPath(Path.Combine(solutionDir, kv.Key));
+                if (string.Equals(full.TrimEnd('\\'), repoRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(kv.Key, Path.GetFileName(repoRoot.TrimEnd('\\')), StringComparison.OrdinalIgnoreCase))
+                    return kv.Value?.BaseBranch;
+            }
+            return null;
+        }
+
+        private void StartGit()
+        {
+            var git = _git;
+            if (git == null) return;
+            git.Changed += () => GitChanged?.Invoke();
+            git.Start();
         }
 
         private void StartWatchers()
@@ -123,12 +176,16 @@ namespace Explorer.Core
             if (_cts.IsCancellationRequested) return;
             try
             {
-                var (solution, config, views, rules, builder) = Build(_solutionPath, _userConfigPath);
+                var b = Build(_solutionPath, _userConfigPath, _gitHints);
+                GitService? old;
                 lock (_gate)
                 {
-                    Solution = solution; Configuration = config; Views = views; Rules = rules; _builder = builder;
+                    old = _git;
+                    Solution = b.Solution; Configuration = b.Config; Views = b.Views; Rules = b.Rules; _builder = b.Builder; _git = b.Git;
                 }
+                old?.Dispose();
                 StartWatchers();
+                StartGit();
                 ConfigChanged?.Invoke();
                 Task.Run(() => Rebuild());
             }
@@ -169,6 +226,7 @@ namespace Explorer.Core
         {
             _cts.Cancel();
             _watcher?.Dispose();
+            _git?.Dispose();
             foreach (var w in _configWatchers) w.Dispose();
             _configTimer?.Dispose();
             _cts.Dispose();

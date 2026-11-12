@@ -35,7 +35,9 @@ namespace Explorer.Core.Config
         { ""type"": ""drill"", ""source"": ""projects"" },
         { ""type"": ""drill"", ""source"": ""children"", ""repeat"": true }
       ]
-    }
+    },
+    { ""id"": ""changes"", ""title"": ""Changes"", ""type"": ""changes"", ""mode"": ""uncommitted"" },
+    { ""id"": ""branch"",  ""title"": ""Branch"",  ""type"": ""changes"", ""mode"": ""branch"" }
   ]
 }";
     }

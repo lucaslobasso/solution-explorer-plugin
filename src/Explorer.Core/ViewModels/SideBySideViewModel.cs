@@ -27,9 +27,12 @@ namespace Explorer.Core.ViewModels
         private int _activeColumn;
         private bool _linking;
 
-        public SideBySideViewModel(ViewConfig view, SolutionModel solution, NameRuleSet rules, IEnumerable<string> defaultNoise)
+        private readonly Func<string, bool, string?>? _badge;
+
+        public SideBySideViewModel(ViewConfig view, SolutionModel solution, NameRuleSet rules, IEnumerable<string> defaultNoise,
+            Func<string, bool, string?>? badge = null)
         {
-            _view = view; _solution = solution; _rules = rules;
+            _view = view; _solution = solution; _rules = rules; _badge = badge;
             _noise = new HashSet<string>(view.Noise ?? defaultNoise, StringComparer.OrdinalIgnoreCase);
             Id = view.Id;
             Title = view.Title ?? view.Id;
@@ -100,6 +103,7 @@ namespace Explorer.Core.ViewModels
                     if (!Included(bind, project, display)) continue;
                     var node = ExplorerNode.File(display, file);
                     node.RelativePath = project;
+                    node.Badge = _badge?.Invoke(file, false);
                     into.Add(node);
                     if (into.Count >= MaxItemsPerColumn) return;
                 }
