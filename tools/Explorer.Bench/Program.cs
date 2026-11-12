@@ -39,6 +39,23 @@ Console.WriteLine($"Build time:   {sw.ElapsedMilliseconds:N0} ms (cold-ish, incl
 var bytes = after - before;
 Console.WriteLine($"Index memory: {bytes / 1048576.0:F2} MB ({(index.FileCount == 0 ? 0 : bytes / index.FileCount)} bytes/file)");
 
+// Kind scan (interface / enum / class): time one pass over every .cs file, single-threaded, cold-ish disk cache.
+{
+    var store = new KindStore();
+    var csFiles = Enumerable.Range(0, index.FileCount).Where(f => index.FileName(f).EndsWith(".cs", StringComparison.OrdinalIgnoreCase)).ToList();
+    var scan = Stopwatch.StartNew();
+    var byKind = new System.Collections.Generic.Dictionary<CodeKind, int>();
+    foreach (var f in csFiles)
+    {
+        var kind = KindStore.ScanFile(index.FilePath(f));
+        byKind[kind] = byKind.TryGetValue(kind, out var c) ? c + 1 : 1;
+    }
+    scan.Stop();
+    Console.WriteLine();
+    Console.WriteLine($"Kind scan:    {csFiles.Count:N0} .cs files in {scan.ElapsedMilliseconds:N0} ms ({(csFiles.Count == 0 ? 0 : scan.Elapsed.TotalMilliseconds / csFiles.Count):F2} ms/file, one thread)");
+    Console.WriteLine("              " + string.Join(", ", byKind.OrderByDescending(kv => kv.Value).Select(kv => kv.Key + " " + kv.Value)));
+}
+
 var search = new SearchService();
 var queries = new[] { "c", "cs", "contr", "customer", "custsvc", "index.cshtml", "views/home", "svc", "zzzqq" };
 // Warm up the JIT, then time each query repeatedly.

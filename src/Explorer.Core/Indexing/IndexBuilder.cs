@@ -24,6 +24,8 @@ namespace Explorer.Core.Indexing
             var dirParent = new List<int>();
             var fileNames = new List<string>();
             var fileDir = new List<int>();
+            var mtime = new List<long>();
+            var size = new List<int>();
 
             var stack = new Stack<int>();
             var fullPaths = new List<string>(); // parallel to dirNames, only needed while walking
@@ -44,19 +46,22 @@ namespace Explorer.Core.Indexing
                     var path = fullPaths[dir];
                     try
                     {
-                        foreach (var sub in Directory.EnumerateDirectories(path))
+                        var info = new DirectoryInfo(path);
+                        foreach (var sub in info.EnumerateDirectories())
                         {
-                            var name = Path.GetFileName(sub);
-                            if (_noise.Contains(name)) continue;
-                            dirNames.Add(name);
+                            if (_noise.Contains(sub.Name)) continue;
+                            dirNames.Add(sub.Name);
                             dirParent.Add(dir);
-                            fullPaths.Add(sub);
+                            fullPaths.Add(sub.FullName);
                             stack.Push(dirNames.Count - 1);
                         }
-                        foreach (var file in Directory.EnumerateFiles(path))
+                        // FileInfo from an enumeration already carries size and write time, so no extra disk call per file.
+                        foreach (var file in info.EnumerateFiles())
                         {
-                            fileNames.Add(Path.GetFileName(file));
+                            fileNames.Add(file.Name);
                             fileDir.Add(dir);
+                            mtime.Add(file.LastWriteTimeUtc.Ticks);
+                            size.Add(file.Length > int.MaxValue ? int.MaxValue : (int)file.Length);
                         }
                     }
                     catch (UnauthorizedAccessException) { }
@@ -67,7 +72,7 @@ namespace Explorer.Core.Indexing
                 for (var i = 0; i < fullPaths.Count; i++) fullPaths[i] = string.Empty;
             }
 
-            return new FileIndex(dirNames.ToArray(), dirParent.ToArray(), fileNames.ToArray(), fileDir.ToArray());
+            return new FileIndex(dirNames.ToArray(), dirParent.ToArray(), fileNames.ToArray(), fileDir.ToArray(), mtime.ToArray(), size.ToArray());
         }
     }
 }

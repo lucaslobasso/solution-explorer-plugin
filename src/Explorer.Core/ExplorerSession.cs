@@ -39,6 +39,8 @@ namespace Explorer.Core
         private readonly IReadOnlyList<string> _gitHints;
         private readonly object _gate = new object();
         private IndexBuilder _builder;
+        private readonly KindStore _kinds;
+        private readonly string _kindCacheFile;
         private IndexWatcher? _watcher;
         private GitService? _git;
         private FileSystemWatcher[] _configWatchers = new FileSystemWatcher[0];
@@ -51,6 +53,10 @@ namespace Explorer.Core
         {
             _solutionPath = solutionPath; _userConfigPath = userConfigPath; _gitHints = gitHints;
             Solution = b.Solution; Configuration = b.Config; Views = b.Views; Rules = b.Rules; _builder = b.Builder; _git = b.Git;
+
+            // What each C# file declares is cached next to the solution's other per-user data (.vs), so a restart reuses it.
+            _kindCacheFile = Path.Combine(b.Solution.Directory, ".vs", b.Solution.Name, "slnexplorer", "kinds.bin");
+            _kinds = KindStore.Load(_kindCacheFile);
         }
 
         public SolutionModel Solution { get; private set; }
@@ -192,8 +198,8 @@ namespace Explorer.Core
             catch (Exception) { /* keep the previous, working state */ }
         }
 
-        public IReadOnlyList<SearchHit> Search(string query, int limit, CancellationToken ct) =>
-            _search.Search(_index, query, limit, ct);
+        public IReadOnlyList<SearchHit> Search(string query, int limit, CancellationToken ct, SearchFilter? filter = null) =>
+            _search.Search(_index, query, limit, ct, filter);
 
         private void OnDiskChanged()
         {
@@ -213,7 +219,10 @@ namespace Explorer.Core
                     if (_cts.IsCancellationRequested) return;
                     IndexBuilder builder; SolutionModel solution;
                     lock (_gate) { builder = _builder; solution = Solution; }
-                    _index = builder.Build(solution.ContentRoots(), _cts.Token);
+                    var built = builder.Build(solution.ContentRoots(), _cts.Token);
+                    // Cached kinds are filled in right away; the rest are scanned in the background, then we announce again.
+                    _kinds.Apply(built, _cts.Token, () => { _kinds.Save(_kindCacheFile); IndexUpdated?.Invoke(); });
+                    _index = built;
                     IndexReady = true;
                     IndexUpdated?.Invoke();
                 } while (Volatile.Read(ref _rebuildQueued) == 1);
