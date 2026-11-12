@@ -1,0 +1,57 @@
+# M0 spikes and decisions
+
+Each spike answers a question PLAN.md marks as unverified. Try it in the experimental instance (see README), then fill in the result and the decision. Results marked `TODO` have not been tried yet.
+
+## How to run the experimental instance
+
+1. Open `Explorer.slnx` in Visual Studio 2026, set `Explorer.Vsix` as the startup project, press F5. Or from a terminal: build with `scripts/run-exp.ps1`.
+2. In the new window: **View > Solution Explorer Plus** opens the spike panel as a tab in the editor area.
+3. The panel has two buttons ("Pin this tab", "Show frame info") and a log box.
+
+## Spike 1: pin the tab (PLAN.md 2.2)
+
+- **Question:** does `VSFPROPID_IsPinned = true` pin the tab (move it left, survive "Close All But Pinned"), or is it something else?
+- **Try:** click "Pin this tab", note the HRESULT in the log. Open a few files; check where the explorer tab sits. Click "Show frame info".
+- **Result:** TODO
+- **Decision:** TODO (fallback: run the `Window.PinTab` command while our frame is active)
+
+## Spike 2: Close All Tabs (PLAN.md 2.2)
+
+- **Question:** does "Close All Tabs" (and "Close All But This") close our document-area tool window?
+- **Try:** with the panel open, use Window > Close All Documents, then the tab context menu "Close All Tabs".
+- **Result:** TODO
+- **Decision:** TODO (if it closes: implement `IVsWindowFrameNotify3` re-show from the plan)
+
+## Spike 3: Ctrl+L inside the window (PLAN.md 4.6)
+
+- **Question:** does Ctrl+L reach our WPF window, or does Visual Studio's global binding eat it first?
+- **Try:** click in the panel, press Ctrl+L; look for `Key: Control+L` in the log. Then go to a code editor and confirm Ctrl+L still cuts the line there.
+- **Result:** TODO
+- **Decision:** TODO (if it does not arrive: `ProvideKeyBindingTable` scope for our frame)
+
+## Spike 4: right-click menu on our items (PLAN.md 2.1)
+
+- **Question:** can we show Visual Studio's own item menu for a project item from our window?
+- **Status:** not built in the M0 skeleton. Needs the hierarchy resolver (`IVsHierarchy` + item id) and the selection publisher, which are M3 pieces. Run this spike at the start of M3, or earlier if you want the risk answered first.
+- **Result:** TODO
+
+## Spike 5: JSON library (PLAN.md section 3)
+
+- **Question:** which JSON library can the VSIX use without growing the package?
+- **Try:** check which `System.Text.Json` / `Newtonsoft.Json` versions Visual Studio 2026 loads (look in `Common7\IDE`) and reference one of them without bundling.
+- **Result:** TODO
+- **Decision:** TODO
+
+## Spike 6: install on Visual Studio 2022 (PLAN.md section 1)
+
+- **Question:** does the SDK-style VSIX built here install on 2022 (the manifest targets `[17.10,)`)?
+- **Not possible here:** this machine has no working 2022 install. Test on a machine that does, or skip (2022 support is optional per the spec).
+- **Result:** TODO
+
+## Findings so far (not spikes)
+
+- **Visual Studio 2026 Community 18.12** is installed at `C:\Program Files\Microsoft Visual Studio\18\Community`, with the extension workload.
+- **Build tools:** `Microsoft.VSSDK.BuildTools` 18.12.1606 and 18.11.1034 need `Microsoft.VisualStudio.SDK.Analyzers` 17.7.179 / 17.7.161, which nuget.org did not have on 2026-11-11 (newest 17.7.122). We use **18.9.820** with `Microsoft.VisualStudio.SDK` **17.14.40265**. Revisit when nuget.org catches up.
+- **NuGet:** the machine-wide NuGet config lists a missing local source and a Telerik feed that fails, so restore fails everywhere. The repo has its own `nuget.config` that uses nuget.org only.
+- **Package size:** the M0 VSIX is about 33 KB (target: under 1 MB).
+- **Deploys cleanly:** `msbuild /p:DeployExtension=true` installs the extension into the experimental hive (`%LOCALAPPDATA%\Microsoft\VisualStudio\18.0_*Exp\Extensions`). The generated pkgdef registers the tool window with `Style=MDI` in the document well and the package with background loading. Whether the window actually opens and behaves as expected has **not** been tried; that is what the spikes above are for.

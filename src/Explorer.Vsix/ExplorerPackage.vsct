@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidExplorerPackage">
+    <Groups>
+      <Group guid="guidExplorerCmdSet" id="ViewGroup" priority="0x0100">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_VIEW" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidExplorerCmdSet" id="ShowExplorerCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidExplorerCmdSet" id="ViewGroup" />
+        <Strings>
+          <ButtonText>Solution Explorer Plus</ButtonText>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <Symbols>
+    <GuidSymbol name="guidExplorerPackage" value="{b3a2f8d1-6c0e-4d57-9a1b-2e7c4f9d8a30}" />
+    <GuidSymbol name="guidExplorerCmdSet" value="{5e9d4c72-1a38-4f6b-b0d2-8c3a7e1f6b94}">
+      <IDSymbol name="ViewGroup" value="0x1000" />
+      <IDSymbol name="ShowExplorerCommandId" value="0x0100" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

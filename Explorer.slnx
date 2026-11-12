@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Explorer.Core/Explorer.Core.csproj" />
+    <Project Path="src/Explorer.Vsix/Explorer.Vsix.csproj">
+      <Deploy />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Explorer.Core.Tests/Explorer.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Explorer.Bench/Explorer.Bench.csproj" />
+  </Folder>
+</Solution>
