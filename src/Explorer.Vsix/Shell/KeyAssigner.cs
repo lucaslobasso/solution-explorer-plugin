@@ -14,6 +14,7 @@ namespace Explorer.Vsix.Shell
     internal static class KeyAssigner
     {
         private const string Gesture = "Global::Ctrl+Alt+L";
+        private const string RevealGesture = "Global::Ctrl+Alt+Shift+L";
 
         private static string MarkerPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SolutionExplorerPlugin", "keys-offered");
@@ -53,6 +54,9 @@ namespace Explorer.Vsix.Shell
                 // 2. Give it to the explorer toggle.
                 var ours = dte.Commands.Item("{" + ExplorerPackage.CommandSetGuidString + "}", ExplorerPackage.ShowExplorerCommandId);
                 ours.Bindings = new object[] { Gesture };
+
+                var reveal = dte.Commands.Item("{" + ExplorerPackage.CommandSetGuidString + "}", ExplorerPackage.RevealCommandId);
+                reveal.Bindings = new object[] { RevealGesture };
                 return null;
             }
             catch (Exception ex)

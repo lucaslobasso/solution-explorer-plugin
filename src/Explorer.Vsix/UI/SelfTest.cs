@@ -15,7 +15,9 @@ namespace Explorer.Vsix.UI
     /// Debug-only test hook. If the environment variable SLNEXP_SELFTEST names a script file, the control runs
     /// it once the index is ready: scripted keys and searches go through the same handlers as real input, and
     /// "shot"/"dump" write a PNG of the control and a text dump of its state next to the script.
-    /// Script lines:  wait MS | key NAME | ctrlL | search TEXT | clearsearch | shot NAME | dump NAME | done
+    /// Script lines (# starts a comment):
+    ///   wait MS | key NAME | text CHARS | alt N | ctrlL | search TEXT | clearsearch | view N | vim on|off
+    ///   strip top|bottom|left|right | reveal RELATIVE-PATH | toggle | revealcmd | closeall | shot NAME | dump NAME | done
     /// Never compiled into release builds.
     /// </summary>
     internal static class SelfTest
@@ -50,13 +52,20 @@ namespace Explorer.Vsix.UI
                     {
                         case "wait": await Task.Delay(int.Parse(arg)); break;
                         case "key": c.SimulateKey((Key)Enum.Parse(typeof(Key), arg)); await Task.Delay(250); break;
+                        case "text": c.SimulateText(arg); await Task.Delay(250); break;
+                        case "alt": c.SimulateAltDigit(int.Parse(arg)); await Task.Delay(300); break;
                         case "ctrlL": c.SimulateCtrlL(); await Task.Delay(150); break;
                         case "search": c.SimulateSearch(arg); await Task.Delay(700); break;
                         case "clearsearch": c.SimulateKey(Key.Escape); await Task.Delay(250); break;
+                        case "view": c.SwitchToView(int.Parse(arg) - 1); await Task.Delay(300); break;
+                        case "vim": c.VimMode = arg == "on"; break;
+                        case "strip": c.ApplyStripPosition(arg); await Task.Delay(300); break;
+                        case "reveal": log.AppendLine("  -> " + c.Reveal(Path.Combine(c.SolutionDirectory, arg.Replace('/', '\\')))); await Task.Delay(300); break;
+                        case "toggle": RunVsCommand("View.SolutionExplorerPlus"); await Task.Delay(1200); break;
+                        case "revealcmd": RunVsCommand("View.SolutionExplorerPlusReveal"); await Task.Delay(1500); break;
+                        case "closeall": RunVsCommand("Window.CloseAllDocuments"); await Task.Delay(1800); break;
                         case "shot": await Task.Delay(300); Shot(c, Path.Combine(dir, arg + ".png")); break;
                         case "dump": File.WriteAllText(Path.Combine(dir, arg + ".txt"), Dump(c)); break;
-                        case "toggle": RunVsCommand("View.SolutionExplorerPlus"); await Task.Delay(1200); break;
-                        case "closeall": RunVsCommand("Window.CloseAllDocuments"); await Task.Delay(1800); break;
                         case "done": break;
                         default: log.AppendLine("  unknown command"); break;
                     }
@@ -94,7 +103,7 @@ namespace Explorer.Vsix.UI
                 for (var i = 1; i <= dte.Windows.Count; i++)
                 {
                     var w = dte.Windows.Item(i);
-                    if (w.Caption == "Explorer") return "visible=" + w.Visible + " linkable=" + w.Linkable;
+                    if (w.Caption == "Explorer") return "visible=" + w.Visible;
                 }
                 return "not found";
             }
@@ -115,17 +124,21 @@ namespace Explorer.Vsix.UI
         private static string Dump(ExplorerControl c)
         {
             var sb = new StringBuilder();
-            var vm = c.Columns;
-            if (vm == null) return "no session\n";
-            sb.AppendLine("active=" + vm.ActiveColumn);
-            for (var i = 0; i < vm.Columns.Count; i++)
+            var view = c.ActiveView;
+            if (view == null) return "no view\n";
+            sb.AppendLine("tabs=" + string.Join(" | ", c.Tabs.Select(t => (t.IsActive ? "*" : "") + t.Number + ":" + t.Title)) + "  stripDock=" + c.StripDock);
+            sb.AppendLine("view=" + view.Id + " active=" + view.ActiveColumn + " filter='" + view.FilterText + "' vim=" + c.VimMode);
+            for (var i = 0; i < view.Columns.Count; i++)
             {
-                var col = vm.Columns[i];
-                sb.AppendLine($"col{i} owner={(col.Owner?.Name ?? "(root)")} items={col.Items.Count} selected={(col.Selected?.Name ?? "-")} active={col.IsActive}");
+                var col = view.Columns[i];
+                var linked = col.Items.Where(n => n.IsLinked).Select(n => n.Name).ToList();
+                sb.AppendLine($"col{i} '{col.Title}' owner={(col.Owner?.Name ?? "-")} items={col.Items.Count} selected={(col.Selected?.Name ?? "-")} active={col.IsActive}" +
+                              (linked.Count > 0 ? " linked=[" + string.Join(",", linked) + "]" : ""));
             }
             sb.AppendLine("search='" + c.SearchText + "' results=" + c.Results.Count + " inSearch=" + c.InSearch);
             foreach (var r in c.Results.Take(5)) sb.AppendLine("  result " + r.Name + "  (" + r.Folder + ")");
             sb.AppendLine("status=" + c.StatusLine);
+            sb.AppendLine("configError=" + c.ConfigErrorLine);
             sb.AppendLine("activeWindow=" + ActiveWindowCaption());
             sb.AppendLine("explorerWindow=" + ExplorerWindowState());
             sb.AppendLine("hiddenEvents=" + ExplorerPackage.ReshowCount);

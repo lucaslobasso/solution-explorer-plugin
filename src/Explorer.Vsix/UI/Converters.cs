@@ -40,7 +40,6 @@ namespace Explorer.Vsix.UI
             {
                 case NodeKind.SolutionFolder: return KnownMonikers.FolderClosed;
                 case NodeKind.Folder: return KnownMonikers.FolderClosed;
-                case NodeKind.Project: return Icons.ForFile(n.FullPath);
                 default: return Icons.ForFile(n.FullPath);
             }
         }
@@ -54,6 +53,18 @@ namespace Explorer.Vsix.UI
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             return Icons.ForFile(value as string);
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
+
+    /// <summary>"" stays empty, otherwise "filter: text" for the small label in a column header.</summary>
+    internal sealed class FilterLabelConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            var s = value as string;
+            return string.IsNullOrEmpty(s) ? "" : "filter: " + s;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();

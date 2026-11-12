@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -27,22 +28,47 @@ namespace Explorer.Vsix.UI
         public bool IsActive => true;
     }
 
+    /// <summary>A tab in the view strip.</summary>
+    public sealed class ViewTab : INotifyPropertyChanged
+    {
+        private bool _isActive;
+        public ViewTab(IExplorerView view, int index) { View = view; Number = index < 9 ? (index + 1).ToString() : ""; }
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public IExplorerView View { get; }
+        public string Number { get; }
+        public string Title => View.Title;
+        public bool IsActive
+        {
+            get => _isActive;
+            set { if (_isActive != value) { _isActive = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive))); } }
+        }
+    }
+
     public partial class ExplorerControl : UserControl
     {
         private const int MaxResults = 200;
         private readonly ObservableCollection<SearchResultItem> _results = new ObservableCollection<SearchResultItem>();
+        private readonly ObservableCollection<ViewTab> _tabs = new ObservableCollection<ViewTab>();
+        private readonly HashSet<string> _staleViews = new HashSet<string>();
         private ExplorerSession? _session;
-        private ColumnsViewModel? _vm;
+        private IExplorerView? _view;
         private CancellationTokenSource? _searchCts;
+        private bool _inSearch;
+        private bool _vim;
+        private bool _vimFiltering;
+        private bool _pendingG;
 
         public ExplorerControl()
         {
             InitializeComponent();
             ResultsList.ItemsSource = _results;
             ResultsList.DataContext = new ActiveFlag();
+            StripHost.ItemsSource = _tabs;
             PreviewKeyDown += OnPreviewKeyDown;
+            PreviewTextInput += OnPreviewTextInput;
             IsVisibleChanged += (s, e) => { if (IsVisible) Dispatcher.BeginInvoke(new Action(FocusColumns), DispatcherPriority.Input); };
             Unloaded += (s, e) => _searchCts?.Cancel();
+            ApplyStripPosition("top");
             UpdateStatus();
         }
 
@@ -57,28 +83,31 @@ namespace Explorer.Vsix.UI
             set => KeyHintBar.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        public ColumnsViewModel? Columns => _vm;
+        public IExplorerView? ActiveView => _view;
 
         /// <summary>Attach (or detach, with null) the session for the open solution. UI thread.</summary>
         public void Bind(ExplorerSession? session)
         {
             if (ReferenceEquals(_session, session)) return;
+            var previousViewId = _view?.Id;
             Detach();
             _session = session;
-            _vm = session?.Columns;
-            DataContext = _vm;
-            if (session != null && _vm != null)
+            if (session != null)
             {
                 session.IndexUpdated += OnIndexUpdated;
                 session.FilesChanged += OnFilesChanged;
-                _vm.OpenFileRequested += OnVmOpenFile;
-                _vm.PropertyChanged += OnVmPropertyChanged;
-                _vm.Columns.CollectionChanged += OnColumnsChanged;
+                session.ConfigChanged += OnConfigChanged;
+                AttachViews(previousViewId);
+            }
+            else
+            {
+                _tabs.Clear();
+                SetActiveView(null);
             }
             _results.Clear();
             ShowResults(false);
+            ApplySettings();
             UpdateStatus();
-            Dispatcher.BeginInvoke(new Action(EnsureActiveColumnVisible), DispatcherPriority.Loaded);
 #if DEBUG
             if (session != null && session.IndexReady) SelfTest.MaybeStart(this);
 #endif
@@ -91,18 +120,112 @@ namespace Explorer.Vsix.UI
             {
                 _session.IndexUpdated -= OnIndexUpdated;
                 _session.FilesChanged -= OnFilesChanged;
+                _session.ConfigChanged -= OnConfigChanged;
             }
-            if (_vm != null)
+            SetActiveView(null);
+        }
+
+        // ---- views -----------------------------------------------------------------------------
+
+        private void AttachViews(string? preferredViewId)
+        {
+            _tabs.Clear();
+            _staleViews.Clear();
+            var views = _session?.Views ?? new List<IExplorerView>();
+            for (var i = 0; i < views.Count; i++) _tabs.Add(new ViewTab(views[i], i));
+            StripBorder.Visibility = views.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            var pick = views.FirstOrDefault(v => v.Id == preferredViewId) ?? views.FirstOrDefault();
+            SetActiveView(pick);
+        }
+
+        private void SetActiveView(IExplorerView? view)
+        {
+            if (_view != null)
             {
-                _vm.OpenFileRequested -= OnVmOpenFile;
-                _vm.PropertyChanged -= OnVmPropertyChanged;
-                _vm.Columns.CollectionChanged -= OnColumnsChanged;
+                _view.OpenFileRequested -= OnViewOpenFile;
+                _view.PropertyChanged -= OnViewPropertyChanged;
+                _view.Columns.CollectionChanged -= OnColumnsChanged;
             }
+            _view = view;
+            DataContext = view;
+            foreach (var t in _tabs) t.IsActive = ReferenceEquals(t.View, view);
+            if (view == null) return;
+
+            if (_staleViews.Remove(view.Id)) view.Refresh();
+            view.OpenFileRequested += OnViewOpenFile;
+            view.PropertyChanged += OnViewPropertyChanged;
+            view.Columns.CollectionChanged += OnColumnsChanged;
+            Dispatcher.BeginInvoke(new Action(EnsureActiveColumnVisible), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>Switch to the view at this position (0-based). False when there is none.</summary>
+        public bool SwitchToView(int index)
+        {
+            var views = _session?.Views;
+            if (views == null || index < 0 || index >= views.Count) return false;
+            SetActiveView(views[index]);
+            ClearVimState();
+            return true;
+        }
+
+        /// <summary>Select a file in whichever view shows it (active view first). False when no view contains it.</summary>
+        public bool Reveal(string fullPath)
+        {
+            var views = _session?.Views;
+            if (views == null || string.IsNullOrEmpty(fullPath)) return false;
+            if (_session != null && SearchBox.Text.Length > 0) ClearSearch();
+            ClearVimState();
+
+            var ordered = new List<IExplorerView>();
+            if (_view != null) ordered.Add(_view);
+            ordered.AddRange(views.Where(v => !ReferenceEquals(v, _view)));
+            foreach (var v in ordered)
+            {
+                if (!v.Reveal(fullPath)) continue;
+                SetActiveView(v);
+                FocusColumns();
+                return true;
+            }
+            return false;
+        }
+
+        // ---- settings and config ---------------------------------------------------------------
+
+        private void ApplySettings()
+        {
+            var s = _session?.Config.Settings;
+            _vim = s?.VimKeys == true;
+            ApplyStripPosition(s?.ViewStrip ?? "top");
+            var errors = _session?.Configuration.Errors;
+            if (errors != null && errors.Count > 0)
+            {
+                ConfigErrorText.Text = (errors.Count == 1 ? "1 problem in the explorer config: " : errors.Count + " problems in the explorer config: ") + errors[0];
+                ConfigErrorBar.Visibility = Visibility.Visible;
+            }
+            else ConfigErrorBar.Visibility = Visibility.Collapsed;
+        }
+
+        internal void ApplyStripPosition(string position)
+        {
+            Dock dock;
+            switch ((position ?? "top").ToLowerInvariant())
+            {
+                case "bottom": dock = Dock.Bottom; break;
+                case "left": dock = Dock.Left; break;
+                case "right": dock = Dock.Right; break;
+                default: dock = Dock.Top; break;
+            }
+            var vertical = dock == Dock.Left || dock == Dock.Right;
+            DockPanel.SetDock(StripBorder, dock);
+            var panel = new FrameworkElementFactory(typeof(StackPanel));
+            panel.SetValue(StackPanel.OrientationProperty, vertical ? Orientation.Vertical : Orientation.Horizontal);
+            StripHost.ItemsPanel = new ItemsPanelTemplate(panel);
+            StripBorder.BorderThickness = dock == Dock.Top ? new Thickness(0, 0, 0, 1)
+                : dock == Dock.Bottom ? new Thickness(0, 1, 0, 0)
+                : dock == Dock.Left ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
         }
 
         // ---- focus -----------------------------------------------------------------------------
-
-        private bool _inSearch;
 
         public void FocusColumns()
         {
@@ -120,15 +243,27 @@ namespace Explorer.Vsix.UI
         // ---- test hooks (also used by the Debug-only SelfTest) ---------------------------------
 
         internal bool InSearch => _inSearch;
+        internal bool VimMode { get => _vim; set => _vim = value; }
         internal string SearchText => SearchBox.Text;
         internal string StatusLine => StatusText.Text;
-        internal System.Collections.Generic.IReadOnlyList<SearchResultItem> Results => _results;
+        internal IReadOnlyList<SearchResultItem> Results => _results;
+        internal string StripDock => DockPanel.GetDock(StripBorder).ToString();
+        internal string ConfigErrorLine => ConfigErrorBar.Visibility == Visibility.Visible ? ConfigErrorText.Text : "";
+        internal IReadOnlyList<ViewTab> Tabs => _tabs;
+        internal string SolutionDirectory => _session?.Solution.Directory ?? "";
 
         /// <summary>Runs a key through the same handlers real input uses.</summary>
         internal void SimulateKey(Key key)
         {
             if (_inSearch) HandleSearchKey(key); else HandleColumnKey(key);
         }
+
+        internal void SimulateText(string text)
+        {
+            foreach (var ch in text) HandleTextInput(ch.ToString());
+        }
+
+        internal void SimulateAltDigit(int digit) => SwitchToView(digit - 1);
 
         internal void SimulateCtrlL() => FocusSearch();
 
@@ -149,13 +284,26 @@ namespace Explorer.Vsix.UI
 #endif
         }));
 
-        private void OnFilesChanged() => Dispatcher.BeginInvoke(new Action(() => _vm?.Refresh()));
-
-        private void OnVmOpenFile(string path) => OpenFileRequested?.Invoke(path);
-
-        private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        private void OnFilesChanged() => Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (e.PropertyName == nameof(ColumnsViewModel.ActiveColumn))
+            // Refresh what is on screen now; other views refresh when they are shown.
+            if (_session != null) foreach (var v in _session.Views) _staleViews.Add(v.Id);
+            if (_view != null) { _staleViews.Remove(_view.Id); _view.Refresh(); }
+        }));
+
+        private void OnConfigChanged() => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            var id = _view?.Id;
+            AttachViews(id);
+            ApplySettings();
+            UpdateStatus();
+        }));
+
+        private void OnViewOpenFile(string path) => OpenFileRequested?.Invoke(path);
+
+        private void OnViewPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(IExplorerView.ActiveColumn))
                 Dispatcher.BeginInvoke(new Action(EnsureActiveColumnVisible), DispatcherPriority.Loaded);
         }
 
@@ -164,8 +312,8 @@ namespace Explorer.Vsix.UI
 
         private void EnsureActiveColumnVisible()
         {
-            if (_vm == null) return;
-            if (ColumnsHost.ItemContainerGenerator.ContainerFromIndex(_vm.ActiveColumn) is FrameworkElement fe) fe.BringIntoView();
+            if (_view == null) return;
+            if (ColumnsHost.ItemContainerGenerator.ContainerFromIndex(_view.ActiveColumn) is FrameworkElement fe) fe.BringIntoView();
         }
 
         private void UpdateStatus()
@@ -201,6 +349,7 @@ namespace Explorer.Vsix.UI
         {
             ResultsList.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             ColumnsScroll.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            if (!show && _session != null) EmptyText.Visibility = Visibility.Collapsed;
         }
 
         private void RunSearch()
@@ -280,6 +429,13 @@ namespace Explorer.Vsix.UI
                 return;
             }
 
+            // Alt+1..9 jumps to a view.
+            if (mods == ModifierKeys.Alt && key >= Key.D1 && key <= Key.D9)
+            {
+                e.Handled = SwitchToView(key - Key.D1);
+                return;
+            }
+
             if (ReferenceEquals(e.OriginalSource, SearchBox))
             {
                 e.Handled = HandleSearchKey(key);
@@ -287,6 +443,50 @@ namespace Explorer.Vsix.UI
             }
             if (mods != ModifierKeys.None && mods != ModifierKeys.Shift) return;
             e.Handled = HandleColumnKey(key);
+        }
+
+        private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            if (ReferenceEquals(e.OriginalSource, SearchBox) || _inSearch) return;
+            if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+            e.Handled = HandleTextInput(e.Text);
+        }
+
+        /// <summary>Printable characters: type-to-filter, or vim commands when vim keys are on.</summary>
+        private bool HandleTextInput(string text)
+        {
+            var view = _view;
+            if (view == null || string.IsNullOrEmpty(text)) return false;
+
+            if (_vim && !_vimFiltering)
+            {
+                var c = text[0];
+                if (_pendingG && c != 'g') _pendingG = false;
+                switch (c)
+                {
+                    case 'h': view.MoveLeft(); return true;
+                    case 'j': view.MoveSelection(1); return true;
+                    case 'k': view.MoveSelection(-1); return true;
+                    case 'l': view.MoveRight(); return true;
+                    case 'G': view.MoveToEnd(); return true;
+                    case 'g':
+                        if (_pendingG) { _pendingG = false; view.MoveToStart(); }
+                        else _pendingG = true;
+                        return true;
+                    case 'o': view.Activate(); return true;
+                    case '/': _vimFiltering = true; return true;
+                    default: return true; // letters are commands in vim mode, never typed text
+                }
+            }
+
+            view.SetFilter(view.FilterText + text);
+            return true;
+        }
+
+        private void ClearVimState()
+        {
+            _vimFiltering = false;
+            _pendingG = false;
         }
 
         private bool HandleSearchKey(Key key)
@@ -305,21 +505,27 @@ namespace Explorer.Vsix.UI
 
         private bool HandleColumnKey(Key key)
         {
-            var vm = _vm;
-            if (vm == null) return false;
+            var view = _view;
+            if (view == null) return false;
             switch (key)
             {
-                case Key.Down: vm.MoveSelection(1); return true;
-                case Key.Up: vm.MoveSelection(-1); return true;
-                case Key.PageDown: vm.MoveSelection(10); return true;
-                case Key.PageUp: vm.MoveSelection(-10); return true;
-                case Key.Home: vm.MoveToStart(); return true;
-                case Key.End: vm.MoveToEnd(); return true;
-                case Key.Right: vm.MoveRight(); return true;
-                case Key.Left:
-                case Key.Back: vm.MoveLeft(); return true;
-                case Key.Enter: vm.Activate(); return true;
-                case Key.F5: vm.Refresh(); return true;
+                case Key.Down: view.MoveSelection(1); return true;
+                case Key.Up: view.MoveSelection(-1); return true;
+                case Key.PageDown: view.MoveSelection(10); return true;
+                case Key.PageUp: view.MoveSelection(-10); return true;
+                case Key.Home: view.MoveToStart(); return true;
+                case Key.End: view.MoveToEnd(); return true;
+                case Key.Right: view.MoveRight(); return true;
+                case Key.Left: view.MoveLeft(); return true;
+                case Key.Back:
+                    if (view.FilterText.Length > 0) view.SetFilter(view.FilterText.Substring(0, view.FilterText.Length - 1));
+                    else view.MoveLeft();
+                    return true;
+                case Key.Escape:
+                    if (view.FilterText.Length > 0 || _vimFiltering) { view.SetFilter(""); ClearVimState(); return true; }
+                    return false;
+                case Key.Enter: view.Activate(); return true;
+                case Key.F5: view.Refresh(); return true;
                 default: return false;
             }
         }
@@ -329,10 +535,10 @@ namespace Explorer.Vsix.UI
         private bool TryResolveRow(object sender, out int column, out int index)
         {
             column = index = -1;
-            if (!(sender is ListBoxItem item) || _vm == null) return false;
+            if (!(sender is ListBoxItem item) || _view == null) return false;
             var lb = ItemsControl.ItemsControlFromItemContainer(item) as ListBox;
             if (lb == null || !(lb.DataContext is ColumnViewModel col)) return false;
-            column = _vm.Columns.IndexOf(col);
+            column = _view.Columns.IndexOf(col);
             index = lb.ItemContainerGenerator.IndexFromContainer(item);
             return column >= 0 && index >= 0;
         }
@@ -346,7 +552,7 @@ namespace Explorer.Vsix.UI
                 e.Handled = true;
                 return;
             }
-            if (TryResolveRow(sender, out var c, out var i)) _vm!.Select(c, i);
+            if (TryResolveRow(sender, out var c, out var i)) _view!.Select(c, i);
             FocusColumns();
             e.Handled = true;
         }
@@ -359,13 +565,24 @@ namespace Explorer.Vsix.UI
                 e.Handled = true;
                 return;
             }
-            if (TryResolveRow(sender, out var c, out var i)) _vm!.Activate(c, i);
+            if (TryResolveRow(sender, out var c, out var i)) _view!.Activate(c, i);
             e.Handled = true;
         }
 
         private void OnColumnSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (sender is ListBox lb && lb.SelectedItem != null) lb.ScrollIntoView(lb.SelectedItem);
+        }
+
+        private void OnViewTabClick(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is ViewTab tab)
+            {
+                SetActiveView(tab.View);
+                ClearVimState();
+                FocusColumns();
+                e.Handled = true;
+            }
         }
 
         // ---- key hint --------------------------------------------------------------------------

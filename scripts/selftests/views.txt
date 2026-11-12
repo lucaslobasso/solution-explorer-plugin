@@ -1,0 +1,52 @@
+# Views from the sample .slnexplorer.json: strip, Alt+N, linked selection, filter, vim, strip position, reveal.
+wait 800
+dump 00-start
+shot 00-start
+
+# Alt+2 -> the "Controllers | Data" side-by-side view. Linked highlight should light up the Customer repository rows.
+alt 2
+dump 01-feature-view
+shot 01-feature-view
+key Down
+dump 02-second-controller
+shot 02-second-controller
+key Up
+dump 03-linked-customer
+
+# Type-to-filter in the active column.
+text order
+dump 04-filter
+key Escape
+dump 05-filter-cleared
+
+# Third view is bound to the Dal project only.
+alt 3
+dump 06-dal-view
+
+# Back to the solution view, vim keys: j moves down, l goes right, h goes back, / filters.
+alt 1
+vim on
+text j
+text l
+dump 07-vim-jl
+text h
+text /
+text dal
+dump 08-vim-filter
+key Escape
+vim off
+
+# Strip position.
+strip left
+shot 09-strip-left
+dump 09-strip-left
+strip bottom
+shot 10-strip-bottom
+strip top
+
+# Reveal a file deep in the tree.
+alt 1
+reveal src/Api/Controllers/OrderController.cs
+dump 11-revealed
+shot 11-revealed
+done

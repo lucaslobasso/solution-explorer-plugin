@@ -1,0 +1,15 @@
+{
+  // Sample views for trying Solution Explorer Plus. The first one pairs controllers with their repositories
+  // by name: select CustomerController and the repository rows for Customer light up.
+  "views": [
+    {
+      "id": "feature", "title": "Controllers | Data", "layout": "columns",
+      "linked": { "group": "feature", "mode": "highlight" },
+      "columns": [
+        { "type": "list", "title": "Controllers", "bind": { "project": "Api", "path": "Controllers", "include": ["*Controller.cs"] } },
+        { "type": "list", "title": "Data",        "bind": { "project": "Dal", "include": ["*Repository.cs"] } }
+      ]
+    },
+    { "id": "dal", "title": "Dal only", "bind": { "project": "Dal" } }
+  ],
+}

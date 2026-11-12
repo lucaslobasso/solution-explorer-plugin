@@ -29,6 +29,7 @@ namespace Explorer.Vsix
         public const string PackageGuidString = "b3a2f8d1-6c0e-4d57-9a1b-2e7c4f9d8a30";
         public const string CommandSetGuidString = "5e9d4c72-1a38-4f6b-b0d2-8c3a7e1f6b94";
         public const int ShowExplorerCommandId = 0x0100;
+        public const int RevealCommandId = 0x0101;
         private const string DocumentWellGuid = "3ae79031-e1bc-11d0-8f78-00a0c9110057";
 
         private SessionHost? _host;
@@ -52,6 +53,8 @@ namespace Explorer.Vsix
             {
                 var id = new CommandID(new Guid(CommandSetGuidString), ShowExplorerCommandId);
                 commands.AddCommand(new MenuCommand((s, e) => Toggle(), id));
+                var reveal = new CommandID(new Guid(CommandSetGuidString), RevealCommandId);
+                commands.AddCommand(new MenuCommand((s, e) => RevealCurrentFile(), reveal));
             }
         }
 
@@ -103,6 +106,35 @@ namespace Explorer.Vsix
                     _control?.FocusColumns();
                 }
             }).FileAndForget("explorer/toggle");
+        }
+
+        /// <summary>Show the explorer with the file you are editing selected (spec: a manual hotkey, never automatic).</summary>
+        private void RevealCurrentFile()
+        {
+            JoinableTaskFactory.RunAsync(async () =>
+            {
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+
+                // Read the file before switching tabs. From inside the explorer, use the file we came from.
+                var current = ActiveFrame();
+                var source = _tracker.IsExplorer(current) || !FrameTracker.IsDocumentFrame(current) ? _tracker.LastDocument : current;
+                var path = DocumentPath(source);
+
+                _tracker.RememberCurrentDocument(current);
+                var window = await ShowToolWindowAsync(typeof(ExplorerToolWindow), 0, create: true, cancellationToken: DisposalToken);
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                if (window?.Frame is IVsWindowFrame frame) ErrorHandler.ThrowOnFailure(frame.Show());
+
+                if (path == null) SetStatus("There is no open file to reveal.");
+                else if (_control == null || !_control.Reveal(path)) SetStatus("This file is not part of the open solution: " + System.IO.Path.GetFileName(path));
+            }).FileAndForget("explorer/reveal");
+        }
+
+        private static string? DocumentPath(IVsWindowFrame? frame)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (frame == null) return null;
+            return frame.GetProperty((int)__VSFPROPID.VSFPROPID_pszMkDocument, out var doc) == VSConstants.S_OK && doc is string s && s.Length > 0 ? s : null;
         }
 
         // "Close All Tabs" closes our document-area window and Visual Studio does not let a window refuse

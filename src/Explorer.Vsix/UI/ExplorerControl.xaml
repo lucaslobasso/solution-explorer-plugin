@@ -12,6 +12,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <ui:NodeIconConverter x:Key="NodeIcon" />
         <ui:FileIconConverter x:Key="FileIcon" />
+        <ui:FilterLabelConverter x:Key="FilterLabel" />
 
         <!-- One row in a column. Selection is drawn by us (strong in the active column, quiet elsewhere);
              the ListBox itself never takes focus, so keys are handled in one place. -->
@@ -55,8 +56,16 @@
                                     Moniker="{Binding Converter={StaticResource NodeIcon}}" />
                 <TextBlock DockPanel.Dock="Right" Text="&#x203A;" Margin="8,0,0,0" Opacity="0.6"
                            Visibility="{Binding IsContainer, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock x:Name="LinkDot" DockPanel.Dock="Right" Text="&#x25CF;" Margin="8,0,0,0" Visibility="Collapsed"
+                           Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ControlLinkTextBrushKey}}" />
+                <TextBlock x:Name="NameText" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLinked}" Value="True">
+                    <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="LinkDot" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <DataTemplate x:Key="ResultTemplate">
@@ -70,12 +79,33 @@
                 </StackPanel>
             </DockPanel>
         </DataTemplate>
+
+        <!-- A tab in the view strip. -->
+        <DataTemplate x:Key="ViewTabTemplate">
+            <Border x:Name="TabBorder" Padding="12,5" Margin="0,0,1,1" Cursor="Hand" Background="Transparent"
+                    MouseLeftButtonDown="OnViewTabClick">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Number}" Opacity="0.55" Margin="0,0,7,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TabText" Text="{Binding Title}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                    <Setter TargetName="TabBorder" Property="Background"
+                            Value="{DynamicResource {x:Static vsui:TreeViewColors.SelectedItemActiveBrushKey}}" />
+                    <Setter TargetName="TabText" Property="Foreground"
+                            Value="{DynamicResource {x:Static vsui:TreeViewColors.SelectedItemActiveTextBrushKey}}" />
+                    <Setter TargetName="TabText" Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -95,52 +125,86 @@
             <TextBlock x:Name="StatusText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.65" />
         </Grid>
 
-        <!-- Columns and search results share the same area; results cover the columns while a query is typed. -->
-        <Grid Grid.Row="1">
-            <ScrollViewer x:Name="ColumnsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
-                <ItemsControl x:Name="ColumnsHost" ItemsSource="{Binding Columns}" Focusable="False">
+        <!-- View strip + content. The strip's side is a setting, so its dock is set from code. -->
+        <DockPanel x:Name="MainDock" Grid.Row="1" LastChildFill="True">
+            <Border x:Name="StripBorder" DockPanel.Dock="Top" Visibility="Collapsed"
+                    BorderThickness="0,0,0,1" BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}">
+                <ItemsControl x:Name="StripHost" Focusable="False" ItemTemplate="{StaticResource ViewTabTemplate}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
+                            <StackPanel x:Name="StripPanel" Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Width="300" BorderThickness="0,0,1,0"
-                                    BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}">
-                                <ListBox ItemsSource="{Binding Items}" SelectedIndex="{Binding SelectedIndex, Mode=OneWay}"
-                                         Focusable="False" Background="Transparent" BorderThickness="0" AllowDrop="False"
-                                         Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowTextBrushKey}}"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                         ItemContainerStyle="{StaticResource RowStyle}"
-                                         ItemTemplate="{StaticResource NodeTemplate}"
-                                         SelectionChanged="OnColumnSelectionChanged" />
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </ScrollViewer>
+            </Border>
 
-            <ListBox x:Name="ResultsList" Visibility="Collapsed" Focusable="False" AllowDrop="False"
-                     Background="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
-                     Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowTextBrushKey}}"
-                     BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                     ItemContainerStyle="{StaticResource RowStyle}" ItemTemplate="{StaticResource ResultTemplate}" />
-            <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6"
-                       Visibility="Collapsed" />
-        </Grid>
+            <!-- Columns and search results share the same area; results cover the columns while a query is typed. -->
+            <Grid>
+                <ScrollViewer x:Name="ColumnsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+                    <ItemsControl x:Name="ColumnsHost" ItemsSource="{Binding Columns}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="300" BorderThickness="0,0,1,0"
+                                        BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Border Grid.Row="0" Padding="10,5" BorderThickness="0,0,0,1"
+                                                Visibility="{Binding HasHeader, Converter={StaticResource BoolToVis}}"
+                                                BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Opacity="0.8" Margin="8,0,0,0"
+                                                           Text="{Binding FilterText, Converter={StaticResource FilterLabel}}" />
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Opacity="0.75" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                        </Border>
+                                        <ListBox Grid.Row="1" ItemsSource="{Binding Items}" SelectedIndex="{Binding SelectedIndex, Mode=OneWay}"
+                                                 Focusable="False" Background="Transparent" BorderThickness="0" AllowDrop="False"
+                                                 Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowTextBrushKey}}"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                                 ItemContainerStyle="{StaticResource RowStyle}"
+                                                 ItemTemplate="{StaticResource NodeTemplate}"
+                                                 SelectionChanged="OnColumnSelectionChanged" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <ListBox x:Name="ResultsList" Visibility="Collapsed" Focusable="False" AllowDrop="False"
+                         Background="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+                         Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowTextBrushKey}}"
+                         BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         ItemContainerStyle="{StaticResource RowStyle}" ItemTemplate="{StaticResource ResultTemplate}" />
+                <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6"
+                           Visibility="Collapsed" />
+            </Grid>
+        </DockPanel>
+
+        <!-- Problems in the JSON config. The last good config stays active. -->
+        <Border x:Name="ConfigErrorBar" Grid.Row="2" Visibility="Collapsed" Padding="10,6" Background="#40D13438">
+            <TextBlock x:Name="ConfigErrorText" TextWrapping="Wrap" />
+        </Border>
 
         <!-- One-time offer to take over Ctrl+Alt+L. Never applied without a click. -->
-        <Border x:Name="KeyHintBar" Grid.Row="2" Visibility="Collapsed" Padding="10,6"
+        <Border x:Name="KeyHintBar" Grid.Row="3" Visibility="Collapsed" Padding="10,6"
                 Background="{DynamicResource {x:Static vsui:EnvironmentColors.ToolTipBrushKey}}">
             <DockPanel LastChildFill="True">
                 <Button x:Name="KeyHintNo" DockPanel.Dock="Right" Content="Not now" Margin="8,0,0,0" Padding="10,2" Click="OnKeyHintNo" />
-                <Button x:Name="KeyHintYes" DockPanel.Dock="Right" Content="Use Ctrl+Alt+L" Margin="8,0,0,0" Padding="10,2" Click="OnKeyHintYes" />
+                <Button x:Name="KeyHintYes" DockPanel.Dock="Right" Content="Use these keys" Margin="8,0,0,0" Padding="10,2" Click="OnKeyHintYes" />
                 <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
                            Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ToolTipTextBrushKey}}"
-                           Text="Ctrl+Alt+L still opens the built-in Solution Explorer. Use it to open and leave this explorer instead?" />
+                           Text="Ctrl+Alt+L still opens the built-in Solution Explorer. Use it to open and leave this explorer instead, and Ctrl+Alt+Shift+L to reveal the current file?" />
             </DockPanel>
         </Border>
     </Grid>
