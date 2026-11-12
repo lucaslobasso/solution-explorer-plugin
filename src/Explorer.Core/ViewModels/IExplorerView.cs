@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Explorer.Core.Model;
@@ -31,6 +32,15 @@ namespace Explorer.Core.ViewModels
 
         /// <summary>Select a file by full path. False when the view does not contain it.</summary>
         bool Reveal(string fullPath);
+
+        /// <summary>Marked rows in the active column, or just the current row when nothing is marked. What an operation acts on.</summary>
+        IReadOnlyList<ExplorerNode> Targets { get; }
+        /// <summary>Insert: mark or unmark the current row and move down.</summary>
+        void ToggleMarkAndAdvance();
+        /// <summary>Shift+Up/Down: extend the marked range from the current row.</summary>
+        void ExtendMark(int delta);
+        void MarkAll();
+        void ClearMarks();
 
         /// <summary>Type-to-filter text for the active column ("" clears it).</summary>
         string FilterText { get; }

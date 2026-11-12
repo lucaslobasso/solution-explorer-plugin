@@ -53,6 +53,20 @@ namespace Explorer.Core.Model
             }
         }
 
+        private bool _isMarked;
+
+        /// <summary>True when the row is part of a multi-selection (Insert / Shift+arrows).</summary>
+        public bool IsMarked
+        {
+            get => _isMarked;
+            set
+            {
+                if (_isMarked == value) return;
+                _isMarked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsMarked)));
+            }
+        }
+
         public static ExplorerNode SolutionFolder(string name, List<ExplorerNode> children) =>
             new ExplorerNode(NodeKind.SolutionFolder, name, null, children, null);
 

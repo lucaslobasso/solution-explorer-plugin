@@ -78,6 +78,34 @@ namespace Explorer.Core.ViewModels
 
         internal int IndexOfItem(ExplorerNode node) => _items.IndexOfNode(node);
 
+        // ---- multi-selection ------------------------------------------------------------------
+
+        /// <summary>Rows currently marked in this column, in display order.</summary>
+        public IReadOnlyList<ExplorerNode> Marked => _source.Where(n => n.IsMarked).ToList();
+
+        internal void ToggleMark(int index)
+        {
+            if (index >= 0 && index < _items.Count) _items[index].IsMarked = !_items[index].IsMarked;
+        }
+
+        internal void SetMarkRange(int from, int to, bool marked)
+        {
+            if (_items.Count == 0) return;
+            var a = Math.Max(0, Math.Min(from, to));
+            var b = Math.Min(_items.Count - 1, Math.Max(from, to));
+            for (var i = a; i <= b; i++) _items[i].IsMarked = marked;
+        }
+
+        internal void MarkAll()
+        {
+            foreach (var n in _items) n.IsMarked = true;
+        }
+
+        internal void ClearMarks()
+        {
+            foreach (var n in _source) n.IsMarked = false;
+        }
+
         private void Reapply(ExplorerNode? keepSelected)
         {
             IEnumerable<ExplorerNode> q = _source;

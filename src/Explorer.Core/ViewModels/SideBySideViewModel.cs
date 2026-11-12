@@ -214,6 +214,29 @@ namespace Explorer.Core.ViewModels
             Activate();
         }
 
+        public IReadOnlyList<ExplorerNode> Targets => Columns.Count == 0 ? new List<ExplorerNode>() : MarkSupport.Targets(Columns[ActiveColumn]);
+
+        public void ToggleMarkAndAdvance()
+        {
+            if (Columns.Count == 0) return;
+            var col = Columns[ActiveColumn];
+            col.ToggleMark(col.SelectedIndex);
+            MoveSelection(1);
+        }
+
+        public void ExtendMark(int delta)
+        {
+            if (Columns.Count == 0) return;
+            var col = Columns[ActiveColumn];
+            if (col.SelectedIndex < 0) return;
+            col.SetMarkRange(col.SelectedIndex, col.SelectedIndex, true);
+            MoveSelection(delta);
+            col.SetMarkRange(col.SelectedIndex, col.SelectedIndex, true);
+        }
+
+        public void MarkAll() { if (Columns.Count > 0) Columns[ActiveColumn].MarkAll(); }
+        public void ClearMarks() { foreach (var c in Columns) c.ClearMarks(); }
+
         public void SetFilter(string text)
         {
             if (Columns.Count == 0) return;

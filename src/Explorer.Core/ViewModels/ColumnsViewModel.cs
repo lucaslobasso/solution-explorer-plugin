@@ -112,6 +112,27 @@ namespace Explorer.Core.ViewModels
             Activate();
         }
 
+        public IReadOnlyList<ExplorerNode> Targets => MarkSupport.Targets(Columns[ActiveColumn]);
+
+        public void ToggleMarkAndAdvance()
+        {
+            var col = Columns[ActiveColumn];
+            col.ToggleMark(col.SelectedIndex);
+            MoveSelection(1);
+        }
+
+        public void ExtendMark(int delta)
+        {
+            var col = Columns[ActiveColumn];
+            if (col.SelectedIndex < 0) return;
+            col.SetMarkRange(col.SelectedIndex, col.SelectedIndex, true);
+            MoveSelection(delta);
+            col.SetMarkRange(col.SelectedIndex, col.SelectedIndex, true);
+        }
+
+        public void MarkAll() => Columns[ActiveColumn].MarkAll();
+        public void ClearMarks() { foreach (var c in Columns) c.ClearMarks(); }
+
         /// <summary>Narrow the active column to rows whose name fuzzy-matches the text. "" removes the filter.</summary>
         public void SetFilter(string text)
         {
