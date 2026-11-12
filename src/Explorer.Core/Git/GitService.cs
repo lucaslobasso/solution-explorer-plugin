@@ -283,7 +283,7 @@ namespace Explorer.Core.Git
                 // New files that were never added to git still belong to this branch's work.
                 var known = new HashSet<string>(comparison.Files.Select(f => f.RelativePath), StringComparer.OrdinalIgnoreCase);
                 foreach (var f in repo.State?.Status.Files ?? new List<GitChangedFile>())
-                    if (f.Kind == GitChangeKind.Untracked && !f.IsUntrackedDirectory && known.Add(f.RelativePath)) comparison.Files.Add(f);
+                    if (f.Kind == GitChangeKind.Untracked && known.Add(f.RelativePath)) comparison.Files.Add(f); // folders too: the view lists their files
             }
             repo.CachedComparison = comparison;
             repo.CachedComparisonVersion = repo.Version;

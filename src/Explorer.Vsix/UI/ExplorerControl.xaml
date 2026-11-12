@@ -13,6 +13,7 @@
         <ui:NodeIconConverter x:Key="NodeIcon" />
         <ui:FileIconConverter x:Key="FileIcon" />
         <ui:FilterLabelConverter x:Key="FilterLabel" />
+        <ui:BadgeBrushConverter x:Key="BadgeBrush" />
 
         <!-- One row in a column. Selection is drawn by us (strong in the active column, quiet elsewhere);
              the ListBox itself never takes focus, so keys are handled in one place. -->
@@ -58,6 +59,19 @@
                                     Moniker="{Binding Converter={StaticResource NodeIcon}}" />
                 <TextBlock DockPanel.Dock="Right" Text="&#x203A;" Margin="8,0,0,0" Opacity="0.6"
                            Visibility="{Binding IsContainer, Converter={StaticResource BoolToVis}}" />
+                <!-- Git marker: M modified, A added, D deleted, R renamed, ? untracked, a dot for a folder with changes. -->
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" Margin="8,0,0,0" FontWeight="SemiBold"
+                           Foreground="{Binding Badge, Converter={StaticResource BadgeBrush}}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Badge}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <TextBlock x:Name="LinkDot" DockPanel.Dock="Right" Text="&#x25CF;" Margin="8,0,0,0" Visibility="Collapsed"
                            Foreground="{DynamicResource {x:Static vsui:EnvironmentColors.ControlLinkTextBrushKey}}" />
                 <TextBlock x:Name="NameText" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

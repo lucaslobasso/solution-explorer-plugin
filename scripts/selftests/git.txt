@@ -1,0 +1,39 @@
+# Git in the explorer (run with -InitGit): markers in the tree, the Changes and Branch views, Ctrl+D diff, Ctrl+Enter reveal.
+wait 4000
+dump 00-start
+
+# Markers in the solution tree: Backend > Api > Controllers. Wait for git, then look at the rows.
+key F5
+key Right
+key Right
+key Right
+dump 01-tree-markers
+shot 01-tree-markers
+
+# View 2 = Changes (uncommitted).
+view 2
+wait 1500
+dump 02-changes
+shot 02-changes
+key Right
+key Down
+dump 03-changes-file-selected
+
+# Diff of the selected file in VS's own diff window.
+cmd OpenDiff
+wait 2500
+dump 04-diff-open
+shot 04-diff-open
+
+# Back to the explorer, then Ctrl+Enter reveals the selected file in the solution tree.
+toggle
+cmd RevealInSolution
+wait 500
+dump 05-revealed-in-solution
+
+# View 3 = Branch: everything since the base (develop), committed or not.
+view 3
+wait 1500
+dump 06-branch
+shot 06-branch
+done

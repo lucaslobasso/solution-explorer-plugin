@@ -103,6 +103,7 @@ namespace Explorer.Core.Tests
             var rows = view.Columns[1].Items.ToDictionary(n => n.Name, n => n.Badge);
             Assert.Equal("A", rows["Api/Feature.cs"]);                     // committed on the branch
             Assert.Equal("M", rows["Api/Customer.cs"]);                    // plus the uncommitted work
+            Assert.Equal("?", rows["Api/Generated/one.cs"]);               // a new untracked folder's files belong to the branch's work too
             Assert.DoesNotContain("Api/Dev.cs", rows.Keys);                // belongs to develop
         }
 

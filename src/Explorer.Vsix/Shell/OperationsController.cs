@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Explorer.Core;
 using Explorer.Core.Model;
 using Explorer.Core.Operations;
+using Explorer.Core.ViewModels;
 using Explorer.Vsix.UI;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Threading;
@@ -35,6 +36,7 @@ namespace Explorer.Vsix.Shell
             IRecycleBin bin, Action<string> status, Action<string> openFile)
         {
             _jtf = jtf; _control = control; _session = session; _sync = sync; _bin = bin; _status = status; _open = openFile;
+            DiffOpener.CleanOld();
         }
 
         public void Execute(ExplorerCommand command)
@@ -52,6 +54,8 @@ namespace Explorer.Vsix.Shell
                     case ExplorerCommand.Copy: Remember(ClipboardMode.Copy); break;
                     case ExplorerCommand.Cut: Remember(ClipboardMode.Cut); break;
                     case ExplorerCommand.Paste: Paste(); break;
+                    case ExplorerCommand.OpenDiff: OpenDiff(); break;
+                    case ExplorerCommand.RevealInSolution: RevealInSolution(); break;
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
@@ -98,6 +102,52 @@ namespace Explorer.Vsix.Shell
             view.ClearMarks();
             view.Refresh();
             if (revealPath != null) view.Reveal(revealPath);
+        }
+
+        // ---- git: diff and reveal --------------------------------------------------------------
+
+        /// <summary>
+        /// Opens the file's diff in Visual Studio's own diff window: against HEAD normally, against the common ancestor with
+        /// the base branch in the branch Changes view. The Changes view row has the answer in its tag; other rows use HEAD.
+        /// </summary>
+        private void OpenDiff()
+        {
+            var node = _control.ActiveView!.CurrentNode;
+            if (node?.FullPath == null || node.Kind != NodeKind.File) { _status("Select a file to see its diff."); return; }
+            var git = _session()?.Git;
+            var tag = node.Tag as ChangeTag;
+            var repo = tag?.Repo ?? git?.RepositoryFor(node.FullPath);
+            if (git == null || repo == null) { _status("This file is not in a git repository."); return; }
+
+            var path = node.FullPath;
+            var revision = tag?.LeftRevision ?? "HEAD";
+            var relative = path.Substring(repo.Root.TrimEnd('\\').Length).TrimStart('\\').Replace('\\', '/');
+            var leftRelative = tag?.Change.OldPath ?? relative;     // for a rename, the old name is what existed on the left
+
+            _jtf.RunAsync(async () =>
+            {
+                await TaskScheduler.Default;
+                var folder = Path.Combine(DiffOpener.TempRoot, Guid.NewGuid().ToString("N"));
+                var left = git.ExtractAtRevision(repo, revision, leftRelative, folder);
+                await _jtf.SwitchToMainThreadAsync();
+
+                var isNew = left == null;                           // the file did not exist at that revision
+                left = left ?? DiffOpener.EmptyFile(path);
+                var exists = File.Exists(path);
+                var right = exists ? path : DiffOpener.EmptyFile(path);
+                var name = Path.GetFileName(path);
+                DiffOpener.Open(left, right, name + (isNew ? " (new)" : !exists ? " (deleted)" : ""),
+                    isNew ? "(not in " + revision + ")" : name + " @ " + revision,
+                    exists ? name + " (working copy)" : "(deleted)");
+            }).FileAndForget("explorer/diff");
+        }
+
+        private void RevealInSolution()
+        {
+            var node = _control.ActiveView!.CurrentNode;
+            if (node?.FullPath == null || node.Kind != NodeKind.File) { _status("Select a file first."); return; }
+            if (!_control.RevealInSolutionView(node.FullPath))
+                _status(Path.GetFileName(node.FullPath) + " is not part of a solution view.");
         }
 
         // ---- new file / folder -----------------------------------------------------------------

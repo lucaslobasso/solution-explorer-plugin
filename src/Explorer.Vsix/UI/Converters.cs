@@ -58,6 +58,39 @@ namespace Explorer.Vsix.UI
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 
+    /// <summary>Colour of the git marker: amber modified, green added, red deleted, blue renamed, grey untracked.</summary>
+    internal sealed class BadgeBrushConverter : IValueConverter
+    {
+        private static readonly System.Windows.Media.Brush Modified = Frozen(0xE2, 0xA9, 0x4B);
+        private static readonly System.Windows.Media.Brush Added = Frozen(0x4F, 0xB8, 0x6B);
+        private static readonly System.Windows.Media.Brush Deleted = Frozen(0xE0, 0x5A, 0x4F);
+        private static readonly System.Windows.Media.Brush Renamed = Frozen(0x5B, 0x9B, 0xF0);
+        private static readonly System.Windows.Media.Brush Untracked = Frozen(0x9A, 0x9A, 0xA0);
+        private static readonly System.Windows.Media.Brush Conflict = Frozen(0xE0, 0x4F, 0xC0);
+
+        private static System.Windows.Media.Brush Frozen(byte r, byte g, byte b)
+        {
+            var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            switch (value as string)
+            {
+                case "M": case "•": return Modified;
+                case "A": return Added;
+                case "D": return Deleted;
+                case "R": return Renamed;
+                case "!": return Conflict;
+                default: return Untracked;
+            }
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
+
     /// <summary>"" stays empty, otherwise "filter: text" for the small label in a column header.</summary>
     internal sealed class FilterLabelConverter : IValueConverter
     {

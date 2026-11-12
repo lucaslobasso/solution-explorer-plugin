@@ -16,7 +16,7 @@ using Explorer.Core.ViewModels;
 namespace Explorer.Vsix.UI
 {
     /// <summary>Things the user can ask for that need Visual Studio services; the shell carries them out.</summary>
-    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste }
+    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste, OpenDiff, RevealInSolution }
 
     public sealed class SearchResultItem
     {
@@ -100,6 +100,7 @@ namespace Explorer.Vsix.UI
             {
                 session.IndexUpdated += OnIndexUpdated;
                 session.FilesChanged += OnFilesChanged;
+                session.GitChanged += OnFilesChanged; // git markers and the Changes view refresh like a file change
                 session.ConfigChanged += OnConfigChanged;
                 AttachViews(previousViewId);
             }
@@ -124,6 +125,7 @@ namespace Explorer.Vsix.UI
             {
                 _session.IndexUpdated -= OnIndexUpdated;
                 _session.FilesChanged -= OnFilesChanged;
+                _session.GitChanged -= OnFilesChanged;
                 _session.ConfigChanged -= OnConfigChanged;
             }
             SetActiveView(null);
@@ -187,6 +189,25 @@ namespace Explorer.Vsix.UI
             {
                 if (!v.Reveal(fullPath)) continue;
                 SetActiveView(v);
+                FocusColumns();
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Ctrl+Enter from the Changes view: show this file in the first folder-style view (the solution tree). Hands the
+        /// user from "what changed" to "where it lives" without losing the file.
+        /// </summary>
+        public bool RevealInSolutionView(string fullPath)
+        {
+            var views = _session?.Views;
+            if (views == null || string.IsNullOrEmpty(fullPath)) return false;
+            foreach (var v in views.Where(v => v is ColumnsViewModel))
+            {
+                if (!v.Reveal(fullPath)) continue;
+                SetActiveView(v);
+                ClearVimState();
                 FocusColumns();
                 return true;
             }
@@ -511,6 +532,8 @@ namespace Explorer.Vsix.UI
                 else if (!shift && key == Key.C) cmd = ExplorerCommand.Copy;
                 else if (!shift && key == Key.X) cmd = ExplorerCommand.Cut;
                 else if (!shift && key == Key.V) cmd = ExplorerCommand.Paste;
+                else if (!shift && key == Key.D) cmd = ExplorerCommand.OpenDiff;
+                else if (!shift && key == Key.Enter) cmd = ExplorerCommand.RevealInSolution;
                 if (cmd != null) { CommandRequested?.Invoke(cmd.Value); e.Handled = true; return; }
                 if (!shift && key == Key.A && _view != null) { _view.MarkAll(); e.Handled = true; return; }
                 return;

@@ -8,7 +8,9 @@ param(
     [string]$Solution = 'samples\TestSolution\TestSolution.slnx',
     [string]$OutDir = (Join-Path $env:TEMP 'slnexp-selftest'),
     [int]$TimeoutSeconds = 150,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # Turn the solution copy into a git repository on a feature branch with uncommitted work (for the Changes views).
+    [switch]$InitGit
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -40,6 +42,25 @@ $srcSln = (Resolve-Path (Join-Path $root $Solution)).Path
 $copyDir = Join-Path $OutDir 'solution'
 Copy-Item (Split-Path -Parent $srcSln) $copyDir -Recurse
 $sln = Join-Path $copyDir (Split-Path -Leaf $srcSln)
+
+if ($InitGit) {
+    function G { & git -C $copyDir @args 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $args failed" } }
+    Set-Content (Join-Path $copyDir '.gitignore') "bin/`nobj/`n.vs/`n" -NoNewline
+    G init -b main; G config user.email t@example.com; G config user.name Tester; G config commit.gpgsign false
+    G add -A; G commit -m base
+    G checkout -b develop
+    Set-Content (Join-Path $copyDir 'src\Api\DevOnly.cs') "namespace Api; public class DevOnly { }"
+    G add -A; G commit -m develop-work
+    G checkout -b feature/x                                   # stems from develop, not main
+    Set-Content (Join-Path $copyDir 'src\Api\Feature.cs') "namespace Api; public class Feature { }"
+    G add -A; G commit -m feature-work
+    # Uncommitted work: an edit, a new file, a new folder, and a delete.
+    Add-Content (Join-Path $copyDir 'src\Api\Controllers\CustomerController.cs') "// edited"
+    Set-Content (Join-Path $copyDir 'src\Api\Brand New.cs') "namespace Api; public class BrandNew { }"
+    New-Item -ItemType Directory (Join-Path $copyDir 'src\Dal\Generated') | Out-Null
+    Set-Content (Join-Path $copyDir 'src\Dal\Generated\One.cs') "namespace Dal; public class One { }"
+    Remove-Item (Join-Path $copyDir 'src\Api\Controllers\OrderController.cs')
+}
 
 $env:SLNEXP_SELFTEST = $scriptCopy
 $log = Join-Path $OutDir 'activity.xml'
