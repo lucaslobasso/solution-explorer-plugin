@@ -59,6 +59,7 @@ namespace Explorer.Vsix.Shell
                     case ExplorerCommand.OpenDiff: OpenDiff(); break;
                     case ExplorerCommand.RevealInSolution: RevealInSolution(); break;
                     case ExplorerCommand.ShowMenu: ShowVsMenu(); break;
+                    case ExplorerCommand.TogglePin: TogglePin(); break;
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
@@ -158,6 +159,20 @@ namespace Explorer.Vsix.Shell
 
         /// <summary>What the last menu attempt did (read by the debug self-test).</summary>
         internal static VsContextMenu.Result? LastMenuResult;
+
+        /// <summary>Ctrl+P: pin or unpin the marked rows (files and folders) so they show up in the Pinned view.</summary>
+        private void TogglePin()
+        {
+            var session = _session()!;
+            var paths = _control.ActiveView!.Targets
+                .Where(n => (n.Kind == NodeKind.File || n.Kind == NodeKind.Folder) && n.FullPath != null)
+                .Select(n => n.FullPath!).ToList();
+            if (paths.Count == 0) { _status("Select files or folders to pin."); return; }
+            var pinned = 0; var unpinned = 0;
+            foreach (var p in paths) { if (session.State.TogglePin(p)) pinned++; else unpinned++; }
+            foreach (var v in session.Views.Where(v => v.Id == "pinned")) v.Refresh();
+            _status((pinned > 0 ? "Pinned " + pinned + " item(s)" : "") + (pinned > 0 && unpinned > 0 ? ", " : "") + (unpinned > 0 ? "Unpinned " + unpinned + " item(s)" : "") + ". See the Pinned view.");
+        }
 
         private void RevealInSolution()
         {

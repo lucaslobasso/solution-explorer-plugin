@@ -32,7 +32,7 @@ namespace Explorer.Core.ViewModels
             _badge = badge;
             Id = id; Title = title;
             ApplySolutionBadges();
-            Columns = new ObservableCollection<ColumnViewModel> { new ColumnViewModel(null, roots) };
+            Columns = new ObservableCollection<ColumnViewModel> { new ColumnViewModel(null, _roots) };
             if (_roots.Count > 0) Select(0, 0);
         }
 

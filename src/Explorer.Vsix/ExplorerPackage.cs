@@ -98,6 +98,7 @@ namespace Explorer.Vsix
                 {
                     // Already in the explorer: go back to the file we came from.
                     if (_tracker.LastDocument != null) ErrorHandler.ThrowOnFailure(_tracker.LastDocument.Show());
+                    if (ToggleMode) _tracker.ExplorerFrame?.Hide();
                     return;
                 }
 
@@ -152,7 +153,7 @@ namespace Explorer.Vsix
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             System.Threading.Interlocked.Increment(ref ReshowCount);
-            if (IsShuttingDown()) return;
+            if (IsShuttingDown() || ToggleMode) return; // in show/hide mode, closing the explorer is the point
             if (DateTime.UtcNow - _lastReshow < TimeSpan.FromMilliseconds(500)) return; // never fight a loop
             _lastReshow = DateTime.UtcNow;
 
@@ -186,12 +187,17 @@ namespace Explorer.Vsix
             return value as IVsWindowFrame;
         }
 
+        /// <summary>Setting windowMode = "toggle": the explorer is not a tab that stays open; it hides when you open a file.</summary>
+        private bool ToggleMode =>
+            string.Equals(_host?.Current?.Config.Settings?.WindowMode, "toggle", StringComparison.OrdinalIgnoreCase);
+
         private void OpenFile(string path)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             try
             {
                 VsShellUtilities.OpenDocument(this, path);
+                if (ToggleMode) _tracker.ExplorerFrame?.Hide();
             }
             catch (Exception ex)
             {

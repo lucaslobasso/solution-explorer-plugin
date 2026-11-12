@@ -1,0 +1,19 @@
+# Run 1 of 2 (use -ReuseCopy on run 2): move to a file in the Dal project, pin it, switch to the Pinned view.
+wait 8000
+# Backend > Dal > CustomerRepository.cs
+key Right
+key Down
+key Right
+key Right
+dump 01-on-file
+cmd TogglePin
+wait 600
+# The Pinned view is the 4th tab (solution, changes, branch, pinned).
+view 4
+dump 02-pinned-view
+view 1
+# Leave the Dal file as the remembered position in the solution view.
+key Down
+dump 03-final
+wait 2500
+done

@@ -10,7 +10,11 @@ param(
     [int]$TimeoutSeconds = 150,
     [switch]$SkipBuild,
     # Turn the solution copy into a git repository on a feature branch with uncommitted work (for the Changes views).
-    [switch]$InitGit
+    [switch]$InitGit,
+    # Text for .slnexplorer.user.json in the solution copy (personal settings such as vimKeys or windowMode).
+    [string]$PersonalConfig,
+    # Keep the solution copy (and its .vs state) from the previous run in OutDir, to test what is remembered between sessions.
+    [switch]$ReuseCopy
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -32,16 +36,23 @@ $p = Start-Process $installer -ArgumentList '/quiet', '/rootSuffix:Dev', "`"$vsi
 if ($p.ExitCode -ne 0) { throw "VSIXInstaller failed ($($p.ExitCode))." }
 
 # Fresh output folder; the script is copied next to its results.
+$kept = $null
+if ($ReuseCopy -and (Test-Path (Join-Path $OutDir 'solution'))) {
+    $kept = Join-Path $env:TEMP ('slnexp-keep-' + [guid]::NewGuid().ToString('N'))
+    Move-Item (Join-Path $OutDir 'solution') $kept
+}
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
 New-Item -ItemType Directory $OutDir | Out-Null
+if ($kept) { Move-Item $kept (Join-Path $OutDir 'solution') }
 $scriptCopy = Join-Path $OutDir 'script.txt'
 Copy-Item (Resolve-Path (Join-Path $root $Script)).Path $scriptCopy
 
 # Work on a fresh copy of the solution so tests that create, rename and delete files never touch the repo.
 $srcSln = (Resolve-Path (Join-Path $root $Solution)).Path
 $copyDir = Join-Path $OutDir 'solution'
-Copy-Item (Split-Path -Parent $srcSln) $copyDir -Recurse
+if (-not (Test-Path $copyDir)) { Copy-Item (Split-Path -Parent $srcSln) $copyDir -Recurse }
 $sln = Join-Path $copyDir (Split-Path -Leaf $srcSln)
+if ($PersonalConfig) { Set-Content (Join-Path $copyDir '.slnexplorer.user.json') $PersonalConfig -NoNewline }
 
 if ($InitGit) {
     function G { & git -C $copyDir @args 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $args failed" } }

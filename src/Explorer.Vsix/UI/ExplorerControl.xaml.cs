@@ -16,7 +16,7 @@ using Explorer.Core.ViewModels;
 namespace Explorer.Vsix.UI
 {
     /// <summary>Things the user can ask for that need Visual Studio services; the shell carries them out.</summary>
-    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste, OpenDiff, RevealInSolution, ShowMenu }
+    public enum ExplorerCommand { NewFile, NewFolder, Rename, Delete, Copy, Cut, Paste, OpenDiff, RevealInSolution, ShowMenu, TogglePin }
 
     public sealed class SearchResultItem
     {
@@ -123,6 +123,7 @@ namespace Explorer.Vsix.UI
                 session.GitChanged += OnFilesChanged; // git markers and the Changes view refresh like a file change
                 session.ConfigChanged += OnConfigChanged;
                 AttachViews(previousViewId);
+                RestoreState();
             }
             else
             {
@@ -192,6 +193,7 @@ namespace Explorer.Vsix.UI
             if (views == null || index < 0 || index >= views.Count) return false;
             SetActiveView(views[index]);
             ClearVimState();
+            NoteSelection();
             return true;
         }
 
@@ -358,7 +360,7 @@ namespace Explorer.Vsix.UI
         /// <summary>Runs a key through the same handlers real input uses.</summary>
         internal void SimulateKey(Key key)
         {
-            if (_inSearch) HandleSearchKey(key); else HandleColumnKey(key);
+            if (_inSearch) HandleSearchKey(key); else { HandleColumnKey(key); NoteSelection(); }
         }
 
         internal void SimulateText(string text)
@@ -643,6 +645,7 @@ namespace Explorer.Vsix.UI
                 else if (!shift && key == Key.X) cmd = ExplorerCommand.Cut;
                 else if (!shift && key == Key.V) cmd = ExplorerCommand.Paste;
                 else if (!shift && key == Key.D) cmd = ExplorerCommand.OpenDiff;
+                else if (!shift && key == Key.P) cmd = ExplorerCommand.TogglePin;
                 else if (!shift && key == Key.Enter) cmd = ExplorerCommand.RevealInSolution;
                 if (cmd != null) { CommandRequested?.Invoke(cmd.Value); e.Handled = true; return; }
                 if (!shift && key == Key.A && _view != null) { _view.MarkAll(); e.Handled = true; return; }
@@ -658,6 +661,32 @@ namespace Explorer.Vsix.UI
             if (key == Key.Apps || (mods == ModifierKeys.Shift && key == Key.F10)) { RequestMenuFromKeyboard(); e.Handled = true; return; }
             if (mods != ModifierKeys.None && mods != ModifierKeys.Shift) return;
             e.Handled = HandleColumnKey(key);
+            if (e.Handled) NoteSelection();
+        }
+
+        // ---- remembering where you were (view and selection survive restarts) -----------------
+
+        private ExplorerSession? _restoredSession;
+
+        /// <summary>Called after the user moves; the store saves a moment later, not on every key.</summary>
+        private void NoteSelection()
+        {
+            if (_session == null || _view == null) return;
+            _session.State.Remember(_view.Id, _view.CurrentNode?.FullPath);
+        }
+
+        /// <summary>First time a session is attached: return to the view and file the user was on last time.</summary>
+        private void RestoreState()
+        {
+            var session = _session;
+            if (session == null || ReferenceEquals(_restoredSession, session)) return;
+            _restoredSession = session;
+            var id = session.State.ActiveView;
+            var view = session.Views.FirstOrDefault(v => v.Id == id);
+            if (view == null) return;
+            SetActiveView(view);
+            var path = session.State.SelectedIn(view.Id);
+            if (path != null) view.Reveal(path);
         }
 
         /// <summary>Runs an operation as if its key was pressed (used by the self-test).</summary>
@@ -776,6 +805,7 @@ namespace Explorer.Vsix.UI
             }
             if (TryResolveRow(sender, out var c, out var i)) _view!.Select(c, i);
             FocusColumns();
+            NoteSelection();
             e.Handled = true;
         }
 

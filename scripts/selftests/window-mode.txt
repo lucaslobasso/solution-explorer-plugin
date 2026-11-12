@@ -1,0 +1,17 @@
+# windowMode "toggle" (personal setting): the explorer is not a tab that stays open. Opening a file hides it, the toggle key shows/hides it.
+wait 8000
+key Right
+key Right
+key Right
+dump 01-on-file
+key Enter
+wait 2000
+dump 02-after-open
+toggle
+dump 03-toggle-show
+toggle
+wait 800
+dump 04-toggle-hide
+closeall
+dump 05-after-closeall
+done

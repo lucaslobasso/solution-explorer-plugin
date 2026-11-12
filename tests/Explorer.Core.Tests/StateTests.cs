@@ -62,6 +62,19 @@ namespace Explorer.Core.Tests
         }
 
         [Fact]
+        public void Pins_saved_earlier_are_in_the_pinned_view_as_soon_as_the_session_opens()
+        {
+            using var t = new TempTree("Api/Api.csproj", "Api/Keep.cs");
+            File.WriteAllText(Path.Combine(t.Root, "S.slnx"), "<Solution><Project Path=\"Api/Api.csproj\" /></Solution>");
+            using (var earlier = new StateStore(Path.Combine(t.Root, ".vs", "S", "slnexplorer", "state.json")))
+                earlier.TogglePin(Path.Combine(t.Root, "Api", "Keep.cs"));   // saved when disposed
+
+            using var s = ExplorerSession.Open(Path.Combine(t.Root, "S.slnx"), SessionTests.NoUserConfig());
+            var view = s.Views.Single(v => v.Id == "pinned");
+            Assert.Equal(new[] { "Keep.cs" }, view.Columns[0].Items.Select(n => n.Name).ToArray());   // no refresh needed
+        }
+
+        [Fact]
         public void The_pinned_view_lists_pins_follows_changes_and_drops_missing_items()
         {
             using var t = new TempTree("Api/Api.csproj", "Api/Keep.cs", "Api/Folder/inner.cs", "Api/Gone.cs");
