@@ -1,0 +1,14 @@
+# The explorer tab must survive "Close All Documents" and keep its selection.
+wait 800
+key Right
+key Right
+key Down
+dump 01-before
+key Right
+key Enter
+wait 2000
+dump 02-file-open
+closeall
+dump 03-after-closeall
+shot 03-after-closeall
+done

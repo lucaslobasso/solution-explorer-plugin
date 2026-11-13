@@ -1,0 +1,52 @@
+# File operations on a copy of the sample solution: new file/folder, multi-select, copy/cut/paste, delete, rename prompt.
+wait 800
+# Backend > Api > Controllers (a folder: new items go inside it)
+key Right
+key Right
+dump 00-start
+
+# New file by typed path: creates the folder and a class with the right namespace.
+cmd NewFile
+dump 01-prompt-open
+prompt Dto/CustomerDto.cs
+dump 02-prompt-typed
+enter
+dump 03-created
+shot 03-created
+
+# New file that is an interface by name.
+cmd NewFile
+prompt IOrderService.cs
+enter
+dump 04-created-interface
+
+# Multi-select: Insert marks and advances, Shift+Down extends.
+key Home
+key Insert
+extend 1
+dump 05-marked
+shot 05-marked
+
+# Copy the marked files, then paste into the Dal project (always asks first, says Copy).
+cmd Copy
+dump 06-copied
+key Left
+key Left
+key Down
+dump 07-on-dal
+# Declining the paste confirmation changes nothing.
+confirm no
+cmd Paste
+dump 08-paste-declined
+confirm yes
+cmd Paste
+dump 09-pasted
+
+# Delete asks first; saying no keeps the file.
+confirm no
+cmd Delete
+dump 10-delete-declined
+confirm yes
+cmd Delete
+dump 11-delete-confirmed
+done

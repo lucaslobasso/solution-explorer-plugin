@@ -1,0 +1,6 @@
+# Run 2 of 2: the explorer should reopen on the view and file from run 1, and the pin should still be there.
+wait 8000
+dump 01-restored
+view 4
+dump 02-pinned-still-there
+done

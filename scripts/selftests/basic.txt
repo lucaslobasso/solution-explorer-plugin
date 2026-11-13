@@ -1,0 +1,24 @@
+# Basic navigation and search on the sample solution.
+wait 500
+dump start
+shot 01-start
+key Right
+key Right
+key Down
+dump after-nav
+shot 02-nav
+key Left
+key Left
+key Down
+dump after-left
+ctrlL
+search custsvc
+dump search-fuzzy
+shot 03-search
+search cust
+key Down
+dump search-down
+shot 04-search-cust
+clearsearch
+dump after-clear
+shot 05-cleared

@@ -1,0 +1,4 @@
+# Where does "Solution Explorer Plus" appear in Visual Studio's menus?
+wait 6000
+dump 00-menus
+done
