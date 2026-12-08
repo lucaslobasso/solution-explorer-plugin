@@ -1,8 +1,44 @@
 # Solution Explorer Plus
 
+![Visual Studio 2026](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91.svg)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+<p align="center">
+  <img src="docs/screenshots/views.png" alt="The explorer: a strip of six views on the left, then Finder-style columns with solution folders, projects and git markers" width="700">
+</p>
+
 A full-screen, keyboard-first replacement for Visual Studio's Solution Explorer. It opens as a pinned tab in the editor area, so either the explorer or your file has the whole screen. See `SPEC.md` (what and why) and `PLAN.md` (how). Results of the experiments and measurements are in `docs/decisions.md`.
 
-Built for Visual Studio 2026 (manifest also targets 2022, untested there). Core logic has no Visual Studio dependency, to allow a later VS Code port.
+**[Requirements](#requirements) · [Install](#install) · [What it does](#what-it-does) · [Keys](#keys-explorer-focused) · [Configuration](#configuration) · [How it looks](#how-it-looks) · [Known limits](#known-limits) · [Uninstall](#uninstall)**
+
+## Requirements
+
+- Windows with **Visual Studio 2026** (Community, Professional or Enterprise). The manifest also targets 2022 (17.10+), but that is untested.
+- To build it: the **"Visual Studio extension development"** workload (18.5 or later), and git.
+- `git` on your PATH for the git features (the extension calls your installed git; nothing is bundled).
+
+There is no published release or Marketplace listing yet, so you build the VSIX yourself (about a minute).
+
+## Install
+
+```powershell
+git clone https://github.com/lucaslobasso/solution-explorer-plugin
+cd solution-explorer-plugin
+$msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -find "MSBuild\Current\Bin\amd64\MSBuild.exe"
+& $msbuild src\Explorer.Vsix\Explorer.Vsix.csproj /restore /p:Configuration=Release /p:DeployExtension=false
+```
+
+Close Visual Studio, then double-click `src\Explorer.Vsix\bin\Release\net472\Explorer.Vsix.vsix` and follow the installer. Open Visual Studio and press **Ctrl+Alt+L** (or use **View > Solution Explorer Plus**) to open the explorer. It stays pinned as the first tab.
+
+To try it without touching your normal Visual Studio, use the experimental instance instead: `.\scripts\run-exp.ps1` (see [Build, test, try](#build-test-try)).
+
+## Update
+
+Pull, rebuild with the command above and double-click the new VSIX. The installer replaces the old version.
+
+## Uninstall
+
+In Visual Studio: **Extensions > Manage Extensions > Installed > Solution Explorer Plus > Uninstall**, then restart. Your saved state lives under `.vs` in each solution folder, and your config in `%APPDATA%\SolutionExplorerPlugin`; delete them if you want a clean slate.
 
 ## What it does
 
@@ -53,6 +89,14 @@ JSON with comments and trailing commas. Layers, lowest to highest: built-in defa
 }
 ```
 
+## How it looks
+
+The **Changes** view lists every changed file, grouped by repository, with a marker per file (`M` modified, `D` deleted, `?` untracked). Each entry is a normal row: open it, diff it (`Ctrl+D`) or reveal it.
+
+<img src="docs/screenshots/changes.png" alt="The Changes view: repository solution on branch feature/x with four changed files, marked ?, M, D and ?" width="520">
+
+<sub>Captured from the real extension in a separate Visual Studio "Dev" hive on the bundled sample solution, using `scripts/Run-SelfTest.ps1 -Script scripts\selftests\views.txt -InitGit` (the pictures are cropped).</sub>
+
 ## Layout
 
 | Path | What |
@@ -81,3 +125,11 @@ dotnet test tests/Explorer.Core.Tests                         # core tests
 - Not yet tried on Visual Studio 2022, or on an old-style (non-SDK) project with the project-file sync.
 - The Visual Studio crash/startup/memory comparison with the extension on and off has not been measured inside Visual Studio; see `docs/decisions.md` for what was measured.
 - Preview pane and tree layout are deferred (by decision). Linked rename is not one undo step.
+
+## Contributing
+
+Issues and pull requests are welcome. Run `dotnet test tests/Explorer.Core.Tests` before opening one, and keep the core free of Visual Studio references (a test enforces it).
+
+## License
+
+[MIT](LICENSE) © Lucas Lobasso
